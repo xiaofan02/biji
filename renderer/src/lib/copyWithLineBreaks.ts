@@ -1,7 +1,10 @@
-// BlockNote 的外部复制会把 HTML 转为 Markdown；段落文本节点中的真实换行会在
-// Markdown 清理过程中被折叠。只修复包含这类换行的选区，保留 blocknote/html
+// BlockNote 会把段内换行渲染成 <br>，外部复制时再转为 Markdown，纯文本中的换行
+// 可能被折叠。只修复包含显式换行的选区，保留 blocknote/html
 // 等内部剪贴板格式，这样粘回笔记时仍由 BlockNote 处理块结构。
-function hasInlineNewline(root: Node): boolean {
+function hasExplicitLineBreak(root: Node): boolean {
+  if (root instanceof Element && root.matches('br') && !root.closest('pre, code')) return true
+  if ((root instanceof Element || root instanceof DocumentFragment) &&
+      Array.from(root.querySelectorAll('br')).some((br) => !br.closest('pre, code'))) return true
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   while (walker.nextNode()) {
     const text = walker.currentNode as Text
@@ -43,7 +46,7 @@ export function copyWithLineBreaks(event: ClipboardEvent, editorRoot: HTMLElemen
       focusElement.closest('[data-content-type="codeBlock"], [data-content-type="spreadsheet"]')) return
 
   const fragment = selection.getRangeAt(0).cloneContents()
-  if (!hasInlineNewline(fragment)) return
+  if (!hasExplicitLineBreak(fragment)) return
 
   // Selection.toString() 通常保留跨段落的间隔；仅当它丢了段内换行时，回退到
   // 原始文本节点内容。不要 trim：用户可能只选中一行前后的空白。
