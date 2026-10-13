@@ -37,6 +37,7 @@ import { saveCustomTemplate } from '@/lib/templates'
 import { api } from '@/lib/api'
 import { useWorkflows } from '@/store/useWorkflows'
 import { usePanes } from '@/store/usePanes'
+import { copyWithLineBreaks } from '@/lib/copyWithLineBreaks'
 
 function SearchableSlashMenu({ query, ...props }: SuggestionMenuProps<DefaultReactSuggestionItem> & { query: string }) {
   const listRef = useRef<HTMLDivElement>(null)
@@ -495,6 +496,16 @@ export function DocEditor({
 
   // 本地与协作模式的 schema 相同，但 BlockNote 的条件泛型会推导成联合类型；运行时实例接口一致。
   const editor = useCreateBlockNote(editorOptions as any, [collaboration?.roomId, path]) as any
+
+  useEffect(() => {
+    const root = docAreaRef.current
+    if (!root) return
+    // 冒泡阶段执行：BlockNote 已写入内部 blocknote/html 与外部格式，
+    // 这里只修正段内换行对应的 text/plain 和 text/html。
+    const onCopy = (event: ClipboardEvent) => copyWithLineBreaks(event, root)
+    root.addEventListener('copy', onCopy)
+    return () => root.removeEventListener('copy', onCopy)
+  }, [])
 
   const selectFindMatch = useCallback((match: NoteFindMatch | undefined) => {
     if (!match) return
