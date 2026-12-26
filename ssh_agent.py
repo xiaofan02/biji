@@ -9,11 +9,52 @@ import paramiko
 import socket
 import threading
 import time
+import os
+import stat
 
 class SSHAgent:
     def __init__(self):
         self.client = None
         self.channel = None
+        self.sftp = None
+        self.output_lock = threading.Lock()
+        self.sftp_lock = threading.Lock()
+
+    def reply(self, message):
+        with self.output_lock:
+            print(json.dumps(message), flush=True)
+
+    def sftp_request(self, command):
+        request_id = command.get('requestId')
+        try:
+            with self.sftp_lock:
+                if not self.client:
+                    raise RuntimeError('SSH 未连接')
+                if self.sftp is None:
+                    self.sftp = self.client.open_sftp()
+                operation = command['type']
+                path = command.get('path') or '.'
+                if operation == 'sftp-list':
+                    folder = self.sftp.normalize(path)
+                    entries = []
+                    for item in self.sftp.listdir_attr(folder):
+                        entries.append({'name': item.filename, 'directory': stat.S_ISDIR(item.st_mode),
+                                        'size': item.st_size or 0, 'modified': item.st_mtime or 0})
+                    entries.sort(key=lambda item: (not item['directory'], item['name'].lower()))
+                    result = {'path': folder, 'entries': entries}
+                elif operation == 'sftp-upload':
+                    local_path = command['localPath']
+                    remote_path = folder_join(path, os.path.basename(local_path))
+                    self.sftp.put(local_path, remote_path)
+                    result = {'path': remote_path}
+                elif operation == 'sftp-download':
+                    self.sftp.get(path, command['localPath'])
+                    result = {'path': command['localPath']}
+                else:
+                    raise ValueError('未知 SFTP 操作')
+            self.reply({'type': 'sftp-result', 'requestId': request_id, 'result': result})
+        except Exception as exc:
+            self.reply({'type': 'sftp-result', 'requestId': request_id, 'error': str(exc)})
 
     def connect(self, host, port, username, password=None, private_key_path=None, passphrase=None):
         """Connect to SSH server and request shell"""
@@ -109,12 +150,17 @@ class SSHAgent:
     def close(self):
         """Close connection"""
         try:
+            if self.sftp:
+                self.sftp.close()
             if self.channel:
                 self.channel.close()
             if self.client:
                 self.client.close()
         except:
             pass
+
+def folder_join(folder, name):
+    return folder.rstrip('/') + '/' + name
 
 def main():
     agent = SSHAgent()
@@ -143,6 +189,9 @@ def main():
                 elif cmd['type'] == 'close':
                     agent.close()
                     break
+
+                elif cmd['type'] in ('sftp-list', 'sftp-upload', 'sftp-download'):
+                    threading.Thread(target=agent.sftp_request, args=(cmd,), daemon=True).start()
 
             except json.JSONDecodeError:
                 continue

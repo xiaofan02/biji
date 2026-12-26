@@ -2,7 +2,7 @@ import net from 'net'
 import { spawn, ChildProcess } from 'child_process'
 import { existsSync } from 'fs'
 import { join } from 'path'
-import { app } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 
 // SSH(经 ssh_agent.py paramiko 子进程) + Telnet(裸 socket + IAC 协商)—— 由 main.js 移植
@@ -11,6 +11,7 @@ import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 interface SshSession {
   process: ChildProcess
   type: 'python'
+  pending: Map<string, { resolve: (result: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>
 }
 interface TelnetSession {
   socket: net.Socket
@@ -54,6 +55,7 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
 
     const proc = spawn('python', [pythonScript], { stdio: ['pipe', 'pipe', 'pipe'], shell: false })
     let resolved = false
+    const pending = new Map<string, { resolve: (result: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>()
     let stdoutBuffer = ''
 
     const timeout = setTimeout(() => {
@@ -100,6 +102,14 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
               resolved = true
               finishReject(new Error(msg.msg))
             }
+          } else if (msg.type === 'sftp-result') {
+            const request = pending.get(msg.requestId)
+            if (request) {
+              clearTimeout(request.timer)
+              pending.delete(msg.requestId)
+              if (msg.error) request.reject(new Error(msg.error))
+              else request.resolve(msg.result)
+            }
           }
         } catch {
           if (line.trim()) console.log('[SSH] Output:', line.slice(0, 100))
@@ -122,9 +132,14 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
       console.log(`[SSH] Agent exited with code ${code}`)
       event.sender.send(`term:close:${id}`)
       sshSessions.delete(id)
+      for (const request of pending.values()) {
+        clearTimeout(request.timer)
+        request.reject(new Error('SSH 连接已关闭'))
+      }
+      pending.clear()
     })
 
-    sshSessions.set(id, { process: proc, type: 'python' })
+    sshSessions.set(id, { process: proc, type: 'python', pending })
 
     const connectCmd = {
       type: 'connect',
@@ -136,6 +151,20 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
       passphrase: config.passphrase || undefined
     }
     proc.stdin.write(JSON.stringify(connectCmd) + '\n')
+  })
+}
+
+function sftpRequest(id: string, type: string, path: string, localPath?: string): Promise<any> {
+  const session = sshSessions.get(id)
+  if (!session || !session.process.stdin?.writable) return Promise.reject(new Error('SSH 连接已断开'))
+  const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      session.pending.delete(requestId)
+      reject(new Error('SFTP 操作超时'))
+    }, 120000)
+    session.pending.set(requestId, { resolve, reject, timer })
+    session.process.stdin!.write(JSON.stringify({ type, path, localPath, requestId }) + '\n')
   })
 }
 
@@ -208,6 +237,21 @@ function connectTelnet(event: IpcMainInvokeEvent, config: { host: string; port?:
 }
 
 export function registerRemoteHandlers(ipcMain: IpcMain): void {
+  ipcMain.handle('ssh:sftp-list', (_e, id: string, path: string) => sftpRequest(id, 'sftp-list', path))
+  ipcMain.handle('ssh:sftp-upload', async (event, id: string, path: string) => {
+    if (!sshSessions.has(id)) throw new Error('SSH 连接已断开')
+    const owner = BrowserWindow.getAllWindows().find((window) => window.webContents === event.sender)
+    const choice = owner ? await dialog.showOpenDialog(owner, { properties: ['openFile'] }) : await dialog.showOpenDialog({ properties: ['openFile'] })
+    if (choice.canceled || !choice.filePaths[0]) return null
+    return sftpRequest(id, 'sftp-upload', path, choice.filePaths[0])
+  })
+  ipcMain.handle('ssh:sftp-download', async (event, id: string, path: string) => {
+    if (!sshSessions.has(id)) throw new Error('SSH 连接已断开')
+    const owner = BrowserWindow.getAllWindows().find((window) => window.webContents === event.sender)
+    const choice = owner ? await dialog.showSaveDialog(owner, { defaultPath: path.split('/').pop() || 'download' }) : await dialog.showSaveDialog({ defaultPath: path.split('/').pop() || 'download' })
+    if (choice.canceled || !choice.filePath) return null
+    return sftpRequest(id, 'sftp-download', path, choice.filePath)
+  })
   ipcMain.handle('ssh:connect', (event, config: SshConfig) => connectSSH(event, config))
   ipcMain.handle('ssh:write', (_e, id: string, data: string) => {
     const s = sshSessions.get(id)

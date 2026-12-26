@@ -312,6 +312,16 @@
 .term-host .xterm {
   height: 100%;
 }
+.term-workspace { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.term-tool-pane { width: clamp(270px, 35%, 420px); flex: none; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-left: 1px solid var(--border); background: var(--bg-sidebar); color: var(--text); font-size: 12px; }
+.term-tool-head, .term-tool-path, .term-tool-actions { display: flex; align-items: center; gap: 6px; }
+.term-tool-head { justify-content: space-between; }
+.term-tool-path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term-file-list { flex: 1; min-height: 0; overflow: auto; }
+.term-file-row { display: block; width: 100%; padding: 7px; border: 0; border-radius: 5px; background: transparent; color: var(--text); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term-file-row:hover { background: var(--bg-hover); }
+.term-tool-pane textarea { width: 100%; min-height: 86px; box-sizing: border-box; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text); resize: vertical; }
+.term-ai-answer { flex: 1; min-height: 70px; overflow: auto; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 
 /* ===== 多会话标签 ===== */
 .term-tabs {

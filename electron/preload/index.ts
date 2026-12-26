@@ -72,6 +72,9 @@ const api = {
   },
   ssh: {
     connect: (cfg: unknown) => ipcRenderer.invoke('ssh:connect', cfg),
+    sftpList: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-list', id, path) as Promise<{ path: string; entries: Array<{ name: string; directory: boolean; size: number; modified: number }> }>,
+    sftpUpload: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-upload', id, path) as Promise<{ path: string } | null>,
+    sftpDownload: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-download', id, path) as Promise<{ path: string } | null>,
     write: (id: string, data: string) => ipcRenderer.invoke('ssh:write', id, data),
     resize: (id: string, cols: number, rows: number) => ipcRenderer.invoke('ssh:resize', id, cols, rows),
     close: (id: string) => ipcRenderer.invoke('ssh:close', id)
