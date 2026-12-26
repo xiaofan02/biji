@@ -72,6 +72,8 @@ const api = {
   },
   ssh: {
     connect: (cfg: unknown) => ipcRenderer.invoke('ssh:connect', cfg),
+    tunnelStart: (id: string, localPort: number, remoteHost: string, remotePort: number) => ipcRenderer.invoke('ssh:tunnel-start', id, localPort, remoteHost, remotePort) as Promise<{ id: string; localPort: number; remoteHost: string; remotePort: number }>,
+    tunnelStop: (id: string, tunnelId: string) => ipcRenderer.invoke('ssh:tunnel-stop', id, tunnelId) as Promise<{ id: string }>,
     sftpList: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-list', id, path) as Promise<{ path: string; entries: Array<{ name: string; directory: boolean; size: number; modified: number }> }>,
     sftpUpload: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-upload', id, path) as Promise<{ path: string } | null>,
     sftpDownload: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-download', id, path) as Promise<{ path: string } | null>,

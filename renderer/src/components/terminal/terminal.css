@@ -322,6 +322,10 @@
 .term-file-row:hover { background: var(--bg-hover); }
 .term-tool-pane textarea { width: 100%; min-height: 86px; box-sizing: border-box; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text); resize: vertical; }
 .term-ai-answer { flex: 1; min-height: 70px; overflow: auto; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.term-tool-pane label { display: flex; flex-direction: column; gap: 4px; }
+.term-tool-pane input { width: 100%; box-sizing: border-box; padding: 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-input); color: var(--text); }
+.term-tool-pane p { line-height: 1.5; color: var(--text-secondary); }
+.term-tunnel-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 0; border-bottom: 1px solid var(--border-light); overflow-wrap: anywhere; }
 
 /* ===== 多会话标签 ===== */
 .term-tabs {

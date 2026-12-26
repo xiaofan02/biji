@@ -11,6 +11,7 @@ import threading
 import time
 import os
 import stat
+from ssh_tunnel import TunnelManager
 
 class SSHAgent:
     def __init__(self):
@@ -19,6 +20,7 @@ class SSHAgent:
         self.sftp = None
         self.output_lock = threading.Lock()
         self.sftp_lock = threading.Lock()
+        self.tunnels = None
 
     def reply(self, message):
         with self.output_lock:
@@ -56,10 +58,26 @@ class SSHAgent:
         except Exception as exc:
             self.reply({'type': 'sftp-result', 'requestId': request_id, 'error': str(exc)})
 
+    def tunnel_request(self, command):
+        request_id = command.get('requestId')
+        try:
+            if self.tunnels is None:
+                raise RuntimeError('SSH 未连接')
+            if command['type'] == 'tunnel-start':
+                result = self.tunnels.start(command['localPort'], command['remoteHost'], command['remotePort'])
+            elif command['type'] == 'tunnel-stop':
+                self.tunnels.stop(command['tunnelId'])
+                result = {'id': command['tunnelId']}
+            else:
+                raise ValueError('未知转发操作')
+            self.reply({'type': 'tunnel-result', 'requestId': request_id, 'result': result})
+        except Exception as exc:
+            self.reply({'type': 'tunnel-result', 'requestId': request_id, 'error': str(exc)})
+
     def connect(self, host, port, username, password=None, private_key_path=None, passphrase=None):
         """Connect to SSH server and request shell"""
         try:
-            print(json.dumps({"type": "debug", "msg": f"Connecting to {username}@{host}:{port}"}), flush=True)
+            self.reply({"type": "debug", "msg": f"Connecting to {username}@{host}:{port}"})
 
             self.client = paramiko.SSHClient()
             self.client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -93,20 +111,21 @@ class SSHAgent:
                 timeout=15,
                 disabled_algorithms={'pubkeys': [], 'keys': []}
             )
+            self.tunnels = TunnelManager(self.client.get_transport())
 
-            print(json.dumps({"type": "debug", "msg": "Connected, requesting shell"}), flush=True)
+            self.reply({"type": "debug", "msg": "Connected, requesting shell"})
 
             # Request interactive shell
             self.channel = self.client.invoke_shell(term='xterm-256color', width=120, height=30)
             self.channel.settimeout(0.0)  # Non-blocking
 
-            print(json.dumps({"type": "connected"}), flush=True)
+            self.reply({"type": "connected"})
 
             # Start read thread
             self._start_read_thread()
 
         except Exception as e:
-            print(json.dumps({"type": "error", "msg": f"Connection failed: {str(e)}"}), flush=True)
+            self.reply({"type": "error", "msg": f"Connection failed: {str(e)}"})
             raise
 
     def _start_read_thread(self):
@@ -118,7 +137,7 @@ class SSHAgent:
                     if self.channel.recv_ready():
                         data = self.channel.recv(4096)
                         if data:
-                            print(json.dumps({"type": "data", "data": data.decode('utf-8', errors='replace')}), flush=True)
+                            self.reply({"type": "data", "data": data.decode('utf-8', errors='replace')})
                     else:
                         time.sleep(0.05)
                 except socket.timeout:
@@ -126,7 +145,7 @@ class SSHAgent:
                 except Exception as e:
                     break
 
-            print(json.dumps({"type": "closed"}), flush=True)
+            self.reply({"type": "closed"})
 
         thread = threading.Thread(target=read_loop, daemon=True)
         thread.start()
@@ -137,7 +156,7 @@ class SSHAgent:
             try:
                 self.channel.send(data.encode('utf-8'))
             except Exception as e:
-                print(json.dumps({"type": "error", "msg": f"Write error: {str(e)}"}), flush=True)
+                self.reply({"type": "error", "msg": f"Write error: {str(e)}"})
 
     def resize(self, cols, rows):
         """Resize shell"""
@@ -150,6 +169,8 @@ class SSHAgent:
     def close(self):
         """Close connection"""
         try:
+            if self.tunnels:
+                self.tunnels.close()
             if self.sftp:
                 self.sftp.close()
             if self.channel:
@@ -193,15 +214,18 @@ def main():
                 elif cmd['type'] in ('sftp-list', 'sftp-upload', 'sftp-download'):
                     threading.Thread(target=agent.sftp_request, args=(cmd,), daemon=True).start()
 
+                elif cmd['type'] in ('tunnel-start', 'tunnel-stop'):
+                    threading.Thread(target=agent.tunnel_request, args=(cmd,), daemon=True).start()
+
             except json.JSONDecodeError:
                 continue
             except Exception as e:
-                print(json.dumps({"type": "error", "msg": str(e)}), flush=True)
+                agent.reply({"type": "error", "msg": str(e)})
 
     except KeyboardInterrupt:
         agent.close()
     except Exception as e:
-        print(json.dumps({"type": "error", "msg": f"Fatal: {str(e)}"}), flush=True)
+        agent.reply({"type": "error", "msg": f"Fatal: {str(e)}"})
         agent.close()
 
 if __name__ == '__main__':

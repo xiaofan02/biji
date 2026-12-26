@@ -83,7 +83,8 @@
       "package.json"
     ],
     "extraResources": [
-      "ssh_agent.py"
+      "ssh_agent.py",
+      "ssh_tunnel.py"
     ],
     "directories": {
       "output": "release",

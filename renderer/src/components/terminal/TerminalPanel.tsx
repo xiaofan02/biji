@@ -130,7 +130,11 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
   const [logging, setLogging] = useState(false)
   const [status, setStatus] = useState<'connecting' | 'connected' | 'closed'>('connecting')
   const [pasteText, setPasteText] = useState<string | null>(null)
-  const [toolView, setToolView] = useState<'none' | 'files' | 'ai'>('none')
+  const [toolView, setToolView] = useState<'none' | 'files' | 'ai' | 'tunnels'>('none')
+  const [localPort, setLocalPort] = useState('8080')
+  const [remoteHost, setRemoteHost] = useState('127.0.0.1')
+  const [remotePort, setRemotePort] = useState('80')
+  const [tunnels, setTunnels] = useState<Array<{ id: string; localPort: number; remoteHost: string; remotePort: number }>>([])
   const [remotePath, setRemotePath] = useState('.')
   const [remoteEntries, setRemoteEntries] = useState<Array<{ name: string; directory: boolean; size: number; modified: number }>>([])
   const [toolBusy, setToolBusy] = useState(false)
@@ -147,6 +151,32 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
       setRemotePath(result.path)
       setRemoteEntries(result.entries)
     } catch (error) { toast('SFTP 读取失败：' + (error as Error).message, 'error') }
+    finally { setToolBusy(false) }
+  }
+
+  const startTunnel = async () => {
+    const session = sessionRef.current
+    if (!session || session.kind !== 'ssh') return toast('请先连接 SSH 会话', 'error')
+    const local = Number(localPort)
+    const remote = Number(remotePort)
+    if (!Number.isInteger(local) || !Number.isInteger(remote) || local < 1 || remote < 1 || local > 65535 || remote > 65535 || !remoteHost.trim()) return toast('请填写有效的主机与端口', 'error')
+    setToolBusy(true)
+    try {
+      const result = await ipc.ssh.tunnelStart(session.id, local, remoteHost.trim(), remote)
+      setTunnels((current) => [...current, result])
+      toast(`已在本机 127.0.0.1:${local} 启动转发`, 'success')
+    } catch (error) { toast('转发启动失败：' + (error as Error).message, 'error') }
+    finally { setToolBusy(false) }
+  }
+
+  const stopTunnel = async (tunnelId: string) => {
+    const session = sessionRef.current
+    if (!session) return
+    setToolBusy(true)
+    try {
+      await ipc.ssh.tunnelStop(session.id, tunnelId)
+      setTunnels((current) => current.filter((item) => item.id !== tunnelId))
+    } catch (error) { toast('停止转发失败：' + (error as Error).message, 'error') }
     finally { setToolBusy(false) }
   }
 
@@ -282,12 +312,14 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
               sessionRef.current = null
             }
             finishCollection('\n[连接已关闭]')
+            setTunnels([])
             term!.writeln('\r\n\x1b[33m[连接已关闭，按 Enter 重新连接]\x1b[0m')
             setStatus('closed')
           }),
           ipc.term.onError(id, (msg: string) => term!.writeln(`\r\n\x1b[31m[错误] ${msg}\x1b[0m`))
         )
         sessionRef.current = { id, kind: tab.kind, offs }
+        setTunnels([])
         connecting = false
         setStatus('connected')
         fitNow()
@@ -497,6 +529,7 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
           <Icon name="sparkles" size={13} /> 问 AI
         </button>
         {tab.kind === 'ssh' && <button className="btn" onClick={() => { setToolView(toolView === 'files' ? 'none' : 'files'); if (toolView !== 'files') void listFiles(remotePath) }}>文件</button>}
+        {tab.kind === 'ssh' && <button className="btn" onClick={() => setToolView(toolView === 'tunnels' ? 'none' : 'tunnels')}>端口转发</button>}
         <button className="btn" onClick={() => setToolView(toolView === 'ai' ? 'none' : 'ai')}>终端助手</button>
         <button className="btn term-note-btn" onClick={saveToNote} title="把选中内容（无选中则整屏）插入当前笔记">
           <Icon name="file-plus" size={13} /> 存入笔记
@@ -525,6 +558,15 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
           <div className="term-tool-actions"><button className="btn" disabled={toolBusy} onClick={() => void runTerminalAI('command')}>生成命令</button><button className="btn" disabled={toolBusy} onClick={() => void runTerminalAI('analyze')}>分析终端输出</button></div>
           {aiAnswer && <pre className="term-ai-answer">{aiAnswer}</pre>}
           {aiCommand && <><label>检查并修改命令；不会自动执行</label><textarea value={aiCommand} onChange={(event) => setAiCommand(event.target.value)} /><button className="btn" onClick={() => { setPasteText(aiCommand); setAiCommand('') }}>确认发送到当前会话…</button></>}
+        </aside>}
+        {toolView === 'tunnels' && <aside className="term-tool-pane">
+          <div className="term-tool-head"><strong>SSH 本地端口转发</strong></div>
+          <p>仅监听本机 127.0.0.1；目标由当前 SSH 主机访问。关闭会话后自动停止。</p>
+          <label>本机端口<input type="number" min="1" max="65535" value={localPort} onChange={(event) => setLocalPort(event.target.value)} /></label>
+          <label>目标主机<input value={remoteHost} onChange={(event) => setRemoteHost(event.target.value)} /></label>
+          <label>目标端口<input type="number" min="1" max="65535" value={remotePort} onChange={(event) => setRemotePort(event.target.value)} /></label>
+          <button className="btn" disabled={toolBusy || status !== 'connected'} onClick={() => void startTunnel()}>启动转发</button>
+          <div className="term-file-list">{tunnels.map((item) => <div className="term-tunnel-row" key={item.id}><span>127.0.0.1:{item.localPort} → {item.remoteHost}:{item.remotePort}</span><button className="btn" disabled={toolBusy} onClick={() => void stopTunnel(item.id)}>停止</button></div>)}</div>
         </aside>}
       </div>
 

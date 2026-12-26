@@ -102,7 +102,7 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
               resolved = true
               finishReject(new Error(msg.msg))
             }
-          } else if (msg.type === 'sftp-result') {
+          } else if (msg.type === 'sftp-result' || msg.type === 'tunnel-result') {
             const request = pending.get(msg.requestId)
             if (request) {
               clearTimeout(request.timer)
@@ -155,16 +155,20 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
 }
 
 function sftpRequest(id: string, type: string, path: string, localPath?: string): Promise<any> {
+  return agentRequest(id, { type, path, localPath })
+}
+
+function agentRequest(id: string, command: Record<string, unknown>): Promise<any> {
   const session = sshSessions.get(id)
   if (!session || !session.process.stdin?.writable) return Promise.reject(new Error('SSH 连接已断开'))
   const requestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       session.pending.delete(requestId)
-      reject(new Error('SFTP 操作超时'))
+      reject(new Error('远程操作超时'))
     }, 120000)
     session.pending.set(requestId, { resolve, reject, timer })
-    session.process.stdin!.write(JSON.stringify({ type, path, localPath, requestId }) + '\n')
+    session.process.stdin!.write(JSON.stringify({ ...command, requestId }) + '\n')
   })
 }
 
@@ -237,6 +241,10 @@ function connectTelnet(event: IpcMainInvokeEvent, config: { host: string; port?:
 }
 
 export function registerRemoteHandlers(ipcMain: IpcMain): void {
+  ipcMain.handle('ssh:tunnel-start', (_e, id: string, localPort: number, remoteHost: string, remotePort: number) =>
+    agentRequest(id, { type: 'tunnel-start', localPort, remoteHost, remotePort }))
+  ipcMain.handle('ssh:tunnel-stop', (_e, id: string, tunnelId: string) =>
+    agentRequest(id, { type: 'tunnel-stop', tunnelId }))
   ipcMain.handle('ssh:sftp-list', (_e, id: string, path: string) => sftpRequest(id, 'sftp-list', path))
   ipcMain.handle('ssh:sftp-upload', async (event, id: string, path: string) => {
     if (!sshSessions.has(id)) throw new Error('SSH 连接已断开')
