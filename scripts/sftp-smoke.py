@@ -13,6 +13,30 @@ from ssh_agent import SSHAgent
 
 
 class FakeSFTP:
+    data = b'old'
+    mode = stat.S_IFREG | 0o640
+
+    def lstat(self, path):
+        return SimpleNamespace(st_mode=self.mode)
+
+    def open(self, path, mode):
+        if mode == 'rb':
+            return io.BytesIO(self.data)
+        self.temp = path
+        self.buffer = io.BytesIO()
+        self.buffer.close = lambda: None
+        return self.buffer
+
+    def chmod(self, path, mode):
+        self.permissions = mode
+
+    def remove(self, path):
+        self.temp = None
+
+    def posix_rename(self, source, target):
+        self.data = self.buffer.getvalue()
+        self.temp = None
+
     def normalize(self, path):
         return '/home/test' if path == '.' else path
 
@@ -52,6 +76,27 @@ class SftpSmoke(unittest.TestCase):
         self.assertEqual(self.agent.sftp.upload, ('C:/tmp/notes.txt', '/home/test/notes.txt'))
         self.request({'type': 'sftp-download', 'path': '/home/test/notes.txt', 'localPath': 'C:/tmp/out.txt'})
         self.assertEqual(self.agent.sftp.download, ('/home/test/notes.txt', 'C:/tmp/out.txt'))
+
+    def test_edit_and_stale_version(self):
+        server = self.agent.sftp
+        read = dict(type='sftp-read', path='/a')
+        version = self.request(read)['result']['version']
+        save = dict(type='sftp-save', path='/a', text='中文\r\n', version=version)
+        updated = self.request(save)['result']
+        self.assertEqual(updated['version'], self.request(read)['result']['version'])
+        self.assertEqual(server.permissions, 0o640)
+        self.assertIn('error', self.request(dict(save, text='conflict')))
+        self.assertIsNone(server.temp)
+        self.assertEqual(server.data, save['text'].encode())
+
+    def test_invalid_files(self):
+        server = self.agent.sftp
+        for data in (b'a\0', b'\xff', b'a' * 524289):
+            server.data = data
+            self.assertIn('error', self.request(dict(type='sftp-read', path='/a')))
+        server.data = b'ok'
+        server.mode = stat.S_IFLNK
+        self.assertIn('error', self.request(dict(type='sftp-read', path='/a')))
 
     def test_error_is_scoped_to_request(self):
         result = self.request({'type': 'unknown'})

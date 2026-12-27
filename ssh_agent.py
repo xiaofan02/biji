@@ -11,6 +11,8 @@ import threading
 import time
 import os
 import stat
+import hashlib
+import uuid
 from ssh_tunnel import TunnelManager
 from ssh_monitor import sample
 
@@ -38,6 +40,38 @@ class SSHAgent:
         with self.output_lock:
             print(json.dumps(message), flush=True)
 
+    def read_text(self, path):
+        attrs = self.sftp.lstat(path)
+        if not stat.S_ISREG(attrs.st_mode):
+            raise ValueError('仅支持普通文件，不支持软链接')
+        with self.sftp.open(path, 'rb') as stream:
+            data = stream.read(524289)
+        if len(data) > 524288 or b'\0' in data:
+            raise ValueError('仅支持 512 KiB 以内的 UTF-8 文本')
+        return {'text': data.decode('utf-8'), 'version': hashlib.sha256(data).hexdigest()}
+
+    def save_text(self, path, command):
+        data = command['text'].encode('utf-8')
+        if len(data) > 524288 or b'\0' in data:
+            raise ValueError('仅支持 512 KiB 以内的 UTF-8 文本')
+        attrs = self.sftp.lstat(path)
+        tmp = path + '.moqi-' + uuid.uuid4().hex
+        created = False
+        try:
+            with self.sftp.open(tmp, 'wx') as stream:
+                created = True
+                self.sftp.chmod(tmp, 0o600)
+                stream.write(data)
+            if self.read_text(path)['version'] != command['version']:
+                raise ValueError('远程文件已修改，请先复制草稿并重新打开文件')
+            self.sftp.chmod(tmp, attrs.st_mode & 0o777)
+            self.sftp.posix_rename(tmp, path)
+            created = False
+            return {'version': hashlib.sha256(data).hexdigest()}
+        finally:
+            if created:
+                self.sftp.remove(tmp)
+
     def sftp_request(self, command):
         request_id = command.get('requestId')
         try:
@@ -56,6 +90,10 @@ class SSHAgent:
                                         'size': item.st_size or 0, 'modified': item.st_mtime or 0})
                     entries.sort(key=lambda item: (not item['directory'], item['name'].lower()))
                     result = {'path': folder, 'entries': entries}
+                elif operation == 'sftp-read':
+                    result = self.read_text(path)
+                elif operation == 'sftp-save':
+                    result = self.save_text(path, command)
                 elif operation == 'sftp-upload':
                     local_path = command['localPath']
                     remote_path = folder_join(path, os.path.basename(local_path))
@@ -223,7 +261,7 @@ def main():
                     agent.close()
                     break
 
-                elif cmd['type'] in ('sftp-list', 'sftp-upload', 'sftp-download'):
+                elif cmd['type'] in ('sftp-list', 'sftp-upload', 'sftp-download', 'sftp-read', 'sftp-save'):
                     threading.Thread(target=agent.sftp_request, args=(cmd,), daemon=True).start()
 
                 elif cmd['type'] == 'monitor':

@@ -5,10 +5,12 @@ import { useTabs } from '@/store/useTabs'
 import { useUI } from '@/store/useUI'
 import { useWorkspace } from '@/store/useWorkspace'
 import { Icon } from '@/components/common/Icon'
+import { LinkedHosts, useTools } from '@/components/terminal/TerminalTools'
 
 type LinkItem = { path: string; title: string }
 
 export function DocumentLinks({ path }: { path: string }) {
+  const {links}=useTools()
   const [open, setOpen] = useState(false)
   const [outgoing, setOutgoing] = useState<LinkItem[]>([])
   const [backlinks, setBacklinks] = useState<LinkItem[]>([])
@@ -41,10 +43,11 @@ export function DocumentLinks({ path }: { path: string }) {
   return (
     <div className="doc-links-control">
       <button className="doc-links-trigger" onClick={() => setOpen((value) => !value)} title="双向链接与反向引用">
-        <Icon name="link" size={13} /> 关联 {outgoing.length + backlinks.length}
+        <Icon name="link" size={13} /> 关联 {outgoing.length + backlinks.length + links.filter(l=>l.path===path).length}
       </button>
       {open && (
         <div className="doc-links-popover">
+          <LinkedHosts path={path}/>
           <div className="doc-links-help">在正文输入 <code>[[笔记标题]]</code> 建立链接</div>
           <section>
             <strong>链接到</strong>

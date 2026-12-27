@@ -253,10 +253,13 @@ export function registerRemoteHandlers(ipcMain: IpcMain): void {
   ipcMain.handle('ssh:tunnel-stop', (_e, id: string, tunnelId: string) =>
     agentRequest(id, { type: 'tunnel-stop', tunnelId }))
   ipcMain.handle('ssh:sftp-list', (_e, id: string, path: string) => sftpRequest(id, 'sftp-list', path))
-  ipcMain.handle('ssh:sftp-upload', async (event, id: string, path: string) => {
+  ipcMain.handle('ssh:sftp-read', (_, id: string, path: string) => agentRequest(id, { type: 'sftp-read', path }))
+  ipcMain.handle('ssh:sftp-save', (_, id: string, path: string, text: string, version: string) =>
+    agentRequest(id, { type: 'sftp-save', path, text, version }))
+  ipcMain.handle('ssh:sftp-upload', async (event, id: string, path: string, dropped?: string) => {
     if (!sshSessions.has(id)) throw new Error('SSH 连接已断开')
     const owner = BrowserWindow.getAllWindows().find((window) => window.webContents === event.sender)
-    const choice = owner ? await dialog.showOpenDialog(owner, { properties: ['openFile'] }) : await dialog.showOpenDialog({ properties: ['openFile'] })
+    const choice = dropped ? { canceled: false, filePaths: [dropped] } : owner ? await dialog.showOpenDialog(owner, { properties: ['openFile'] }) : await dialog.showOpenDialog({ properties: ['openFile'] })
     if (choice.canceled || !choice.filePaths[0]) return null
     const approval = await dialog.showMessageBox({
       type: 'warning', buttons: ['取消', '上传'], defaultId: 0, cancelId: 0,

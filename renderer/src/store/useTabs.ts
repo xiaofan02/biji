@@ -58,6 +58,7 @@ export const useTabs = create<TabsState>((set, get) => ({
 
   rename: (oldPath, newPath) =>
     set((s) => {
+      window.dispatchEvent(new CustomEvent('moqi:remap',{detail:{oldPath,newPath}}))
       // 同时处理"文件夹移动/重命名":其下已打开的子文档需整体改写路径前缀
       const remap = (p: string) =>
         p === oldPath

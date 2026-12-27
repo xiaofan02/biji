@@ -12,6 +12,7 @@
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "smoke:copy": "electron scripts/copy-linebreaks-smoke.cjs",
+    "smoke:terminal": "electron scripts/terminal-smoke.cjs",
     "smoke:collab": "node scripts/collab-smoke.mjs",
     "smoke:server-qa": "node scripts/server-qa-smoke.mjs",
     "pack": "npm run build && electron-builder --dir",

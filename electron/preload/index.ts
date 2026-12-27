@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
 // 预加载桥 —— 由 preload.js 完整移植。导出 BijiApi 类型供渲染层 lib/ipc.ts 引用,形成类型化 IPC 契约。
 const api = {
@@ -91,7 +91,9 @@ const api = {
     tunnelStart: (id: string, localPort: number, remoteHost: string, remotePort: number) => ipcRenderer.invoke('ssh:tunnel-start', id, localPort, remoteHost, remotePort) as Promise<{ id: string; localPort: number; remoteHost: string; remotePort: number }>,
     tunnelStop: (id: string, tunnelId: string) => ipcRenderer.invoke('ssh:tunnel-stop', id, tunnelId) as Promise<{ id: string }>,
     sftpList: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-list', id, path) as Promise<{ path: string; entries: Array<{ name: string; directory: boolean; size: number; modified: number }> }>,
-    sftpUpload: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-upload', id, path) as Promise<{ path: string } | null>,
+    sftpRead: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-read', id, path) as Promise<{ text: string; version: string }>,
+    sftpSave: (id: string, path: string, text: string, version: string) => ipcRenderer.invoke('ssh:sftp-save', id, path, text, version) as Promise<{ version: string }>,
+    sftpUpload: (id: string, path: string, file?: File) => ipcRenderer.invoke('ssh:sftp-upload', id, path, file && webUtils.getPathForFile(file)) as Promise<{ path: string } | null>,
     sftpDownload: (id: string, path: string) => ipcRenderer.invoke('ssh:sftp-download', id, path) as Promise<{ path: string } | null>,
     write: (id: string, data: string) => ipcRenderer.invoke('ssh:write', id, data),
     resize: (id: string, cols: number, rows: number) => ipcRenderer.invoke('ssh:resize', id, cols, rows),

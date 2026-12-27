@@ -1,0 +1,143 @@
+// Run after build with electron scripts/terminal-smoke.cjs. No real desktops.
+const { app, BrowserWindow, globalShortcut } = require('electron')
+const net = require('node:net')
+const assert = require('node:assert/strict')
+const { mkdtempSync } = require('node:fs')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+const { once } = require('node:events')
+process.env.MOQI_TEST_USER_DATA = mkdtempSync(join(tmpdir(), 'moqi-view-'))
+BrowserWindow.prototype.show = () => {}
+BrowserWindow.prototype.focus = () => {}
+globalShortcut.register = () => true
+
+const sessions = []
+const server = net.createServer((socket) => {
+  sessions.push(socket)
+  socket.received = ''
+  socket.on('data', (b) => {
+    socket.received += b.toString()
+    socket.write(b)
+  })
+  setTimeout(
+    () => socket.write('Error Down\\r\\nrouter#show interfaces'.replaceAll('\\r', '\r').replaceAll('\\n', '\n')),
+    350
+  )
+})
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+async function test() {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const ready = once(app, 'browser-window-created')
+  const folder = join(process.env.MOQI_TEST_USER_DATA, 'BijiNotes')
+  require('node:fs').mkdirSync(folder)
+  require('node:fs').writeFileSync(
+    join(folder, 'test.bnote'),
+    JSON.stringify({ schema: 'biji-doc', title: 'test', blocks: [] })
+  )
+  require('../app-build/main/index.js')
+  const [, win] = await ready
+  const wc = win.webContents
+  wc.setBackgroundThrottling(false)
+  wc.on('console-message', (_, level, msg) => {
+    if (level >= 2) console.log(msg.slice(0, 250))
+  })
+  await once(wc, 'did-finish-load')
+  const js = (code) => wc.executeJavaScript(code)
+  const wait = async (code) => {
+    for (let i = 0; i < 70; i++) {
+      if (await js(code)) return
+      await delay(100)
+    }
+    throw Error(
+      code +
+        ' ' +
+        sessions.length +
+        JSON.stringify(
+          await js(
+            "[...document.querySelectorAll('.term-session,.term-host,.xterm')].map(x=>[x.className,x.clientWidth,x.clientHeight])"
+          )
+        )
+    )
+  }
+  await wait("!!document.querySelector('[title=远程终端]')")
+  await wait("!!document.querySelector('.tree-row')")
+  await js("document.querySelector('.tree-row').click()")
+  await wait("!!document.querySelector('.doc-links-trigger')")
+  await js(
+    "window.requestAnimationFrame=fn=>setTimeout(()=>fn(performance.now()),16);window.cancelAnimationFrame=clearTimeout;document.querySelector('[title=远程终端]').click()"
+  )
+  await wait("!!document.querySelector('.term-tabs button.term-tab')")
+
+  const port = server.address().port
+  await js(
+    `[1,2,3,4].forEach(i=>window.dispatchEvent(new CustomEvent('biji:terminal-connect',{detail:{kind:'telnet',cfg:{host:'127.0.0.1',port:${port}},name:'lab'+i,originId:'telnet:'+i}})))`
+  )
+  await js(
+    "const s=document.querySelector('.term-layout');s.value='四格';s.dispatchEvent(new Event('change',{bubbles:true}))"
+  )
+  await wait("document.querySelectorAll('.term-status-connected').length===4")
+  await wait(
+    "new Set([...document.querySelectorAll('.term-session')].map(t=>t.offsetLeft+'-'+t.offsetTop)).size===4"
+  )
+  await wait("document.querySelectorAll('.xterm-decoration').length>=4")
+  await js(
+    `const tabs=document.querySelectorAll('.term-tab-name');const dt=new DataTransfer();['dragstart','drop'].forEach((ev,i)=>tabs[i].dispatchEvent(new DragEvent(ev,{bubbles:true,dataTransfer:dt})))`
+  )
+  await wait("document.querySelector('.term-tab-name').textContent==='lab2'")
+  assert.equal(sessions.length, 4)
+  await js("document.querySelectorAll('.term-tab-name')[2].click()")
+  await js("window.dispatchEvent(new CustomEvent('biji:send-to-terminal',{detail:{text:'check'}}))")
+  await delay(250)
+  assert.deepEqual(
+    sessions.map((s) => s.received),
+    ['', '', 'check\\r', ''].map((s) => s.replace('\\r', '\r'))
+  )
+  await js(
+    "Array.from(document.querySelectorAll('.term-session.selected button')).find(b=>b.textContent==='命令与关联').click()"
+  )
+  await wait("!!document.querySelector('.tools')")
+  const click = (selector, label) =>
+    js(`[...document.querySelectorAll('${selector} button')].find(b=>b.textContent.trim()==='${label}').click()`)
+  await click('.tools', '笔记')
+  await click('.tools', '关联当前笔记')
+  await wait("!!document.querySelector('.tools .term-file-row')")
+  await js("document.querySelector('.term-tab-name').click();document.querySelector('.doc-links-trigger').click()")
+  await click('.doc-links-popover', '打开 lab3')
+  await wait("document.querySelector('.term-session.selected').innerText.includes('lab3')")
+  sessions[2].write('\r\nrouter#show version')
+  await delay(250)
+  await js(
+    "document.querySelector('.term-session.selected .xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'Enter',code:'Enter',keyCode:13,which:13,cancelable:true}))"
+  )
+  await click('.tools', '历史')
+  await wait("document.querySelector('.tools').innerText.includes('show version')")
+  sessions[2].write('\r\nrouter#show v')
+  await wait("!!document.querySelector('.term-hint')")
+  await js(
+    "document.querySelector('.term-session.selected .xterm-helper-textarea').dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,key:'/',altKey:true,cancelable:true}))"
+  )
+  await delay(250)
+  assert.ok(sessions[2].received.endsWith('ersion'))
+  await click('.tools', '命令')
+  await js("document.querySelector('.tools .term-file-row').click()")
+  await wait("document.querySelector('.tools textarea').value.includes('{{接口}}')")
+  await js(
+    "const el=document.querySelector('.tools label input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Gi0/1');el.dispatchEvent(new Event('input',{bubbles:true}))"
+  )
+  await wait("document.querySelector('.tools pre').textContent==='show interfaces Gi0/1'")
+  await js("document.querySelector('.tools > button.primary').click()")
+  await wait("document.querySelector('.paste-body textarea').value==='show interfaces Gi0/1'")
+  assert.equal(sessions.filter((s) => s.received.includes('Gi0')).length, 0)
+  console.log(
+    'Terminal grid, drag reorder, highlights, target isolation, note return, history completion and template preview passed'
+  )
+}
+setTimeout(() => app.exit(2), 25000)
+test().then(
+  () => app.exit(0),
+  (e) => {
+    console.error(e)
+    app.exit(1)
+  }
+)

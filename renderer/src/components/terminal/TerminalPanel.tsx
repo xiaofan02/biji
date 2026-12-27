@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -18,6 +19,9 @@ import { api, type SharedRemoteSession } from '@/lib/api'
 import { useAuth } from '@/store/useAuth'
 import { useProviders } from '@/store/useProviders'
 import './terminal.css'
+import { Files } from './Files'
+import { Tools, useTools, useLinkedHost } from './TerminalTools'
+import { decorate, echoed, safeHistory } from './commandTools'
 import { Monitor } from './Monitor'
 import { Desktop } from './Desktop'
 
@@ -115,7 +119,27 @@ function termClose(kind: TKind, id: string) {
 // ============ 单个会话:独立 xterm + 连接 ============
 // 用 visibility 堆叠(非 display:none)隐藏非活动会话,使其容器仍有尺寸 → 后台标签也能正常
 // 初始化 xterm 并保持连接(display:none 会让 xterm 读不到 dimensions 而无法初始化/连接)。
-function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; active: boolean; colorScheme: 'traditional' | 'white-black'; fontSize: number }) {
+function TermSession({ tab, active, visible, bounds, activate, colorScheme, fontSize }: { tab: SessionTab; active: boolean; visible:boolean; bounds:React.CSSProperties; activate:()=>void; colorScheme: 'traditional' | 'white-black'; fontSize: number }) {
+  const {rules} = useTools()
+  const [terminal,setTerminal]=useState<Terminal>()
+  const [history, setHistory]=useState<string[]>([])
+  const [suggest, setSuggest]=useState('')
+  const [dirty,setDirty]=useState(false)
+  const historyRef=useRef(history)
+  historyRef.current=history
+  const remember=(cmd:string)=>{
+    if(safeHistory(cmd))setHistory(list=>[cmd,...list.filter(c=>c!==cmd)].slice(0,200))
+  }
+  useEffect(()=>{if(visible && terminal && rules.length)return decorate(terminal,rules)},[visible,terminal,rules])
+  useEffect(()=>{
+    if(!terminal || !active)return
+    const subscription=terminal.onWriteParsed(()=>{
+      const prefix=echoed(terminal)
+      const match=prefix.length>=2 && historyRef.current.find(c=>c.startsWith(prefix) && c!==prefix)
+      setSuggest(match || '')
+    })
+    return ()=>subscription.dispose()
+  },[terminal,active])
   const provider = useProviders((s) => s.providers.find((p) => p.id === s.activeId))
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
@@ -132,28 +156,19 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
   const [logging, setLogging] = useState(false)
   const [status, setStatus] = useState<'connecting' | 'connected' | 'closed'>('connecting')
   const [pasteText, setPasteText] = useState<string | null>(null)
-  const [toolView, setToolView] = useState<'none' | 'files' | 'ai' | 'tunnels' | 'monitor'>('none')
+  const [toolView, setToolView] = useState<'none' | 'files' | 'ai' | 'tunnels' | 'monitor' | 'tools'>('none')
   const [localPort, setLocalPort] = useState('8080')
   const [remoteHost, setRemoteHost] = useState('127.0.0.1')
   const [remotePort, setRemotePort] = useState('80')
   const [tunnels, setTunnels] = useState<Array<{ id: string; localPort: number; remoteHost: string; remotePort: number }>>([])
-  const [remotePath, setRemotePath] = useState('.')
-  const [remoteEntries, setRemoteEntries] = useState<Array<{ name: string; directory: boolean; size: number; modified: number }>>([])
   const [toolBusy, setToolBusy] = useState(false)
   const [aiInput, setAiInput] = useState('')
   const [aiAnswer, setAiAnswer] = useState('')
   const [aiCommand, setAiCommand] = useState('')
 
-  const listFiles = async (path: string) => {
-    const session = sessionRef.current
-    if (!session || session.kind !== 'ssh') return toast('请先连接 SSH 会话', 'error')
-    setToolBusy(true)
-    try {
-      const result = await ipc.ssh.sftpList(session.id, path)
-      setRemotePath(result.path)
-      setRemoteEntries(result.entries)
-    } catch (error) { toast('SFTP 读取失败：' + (error as Error).message, 'error') }
-    finally { setToolBusy(false) }
+  const guardView = (next:typeof toolView) => {
+    if (dirty) return toast("请先保存远程文件或返回文件列表", "error")
+    setToolView(next === toolView ? "none" : next)
   }
 
   const startTunnel = async () => {
@@ -321,9 +336,7 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
             }
             finishCollection('\n[连接已关闭]')
             setTunnels([])
-            setToolView('none')
-            setRemoteEntries([])
-            setRemotePath('.')
+            setToolView(view => view === 'files' || view === 'tools' ? view : 'none')
             setPasteText(null)
             term!.writeln('\r\n\x1b[33m[连接已关闭，按 Enter 重新连接]\x1b[0m')
             setStatus('closed')
@@ -348,6 +361,7 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
     const init = () => {
       if (term || host.clientWidth === 0 || host.clientHeight === 0) return
       term = new Terminal({
+        allowProposedApi: true,
         fontFamily: 'Cascadia Code, Consolas, Menlo, monospace',
         fontSize,
         cursorBlink: true,
@@ -360,12 +374,27 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
       term.open(host)
       termRef.current = term
       fitRef.current = fit
+      setTerminal(term)
+      term.attachCustomKeyEventHandler(e=>{
+        if (!term || e.type !== 'keydown') return true
+        if (e.altKey && e.key === '/') {
+          const prefix=echoed(term)
+          const cmd=prefix && historyRef.current.find(c=>c.startsWith(prefix) && c!==prefix)
+          if(cmd && sessionRef.current) {
+            e.preventDefault()
+            termWrite(tab.kind,sessionRef.current.id,cmd.slice(prefix.length))
+          }
+          return false
+        }
+        return true
+      })
       term.onData((data) => {
         const s = sessionRef.current
         if (!s) {
           if (data.includes('\r') || data.includes('\n')) void connectNow()
           return
         }
+        if(data==='\r' && term) remember(echoed(term))
         termWrite(s.kind, s.id, data)
       })
       // 延到下一帧再 fit + 连接,原因有二:
@@ -443,7 +472,7 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
       } catch {
         /* ignore */
       }
-      termRef.current?.focus()
+      if (!document.activeElement?.closest('.term-session.selected .term-tool-pane')) termRef.current?.focus()
     }
   }, [active])
 
@@ -482,7 +511,7 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
       return
     }
     if (text) {
-      termWrite(s.kind, s.id, text)
+      termWrite(s.kind, s.id, text.replace(/\r?\n/g,'\r'))
     }
     setPasteText(null)
   }
@@ -525,7 +554,8 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
   }
 
   return (
-    <div className="term-session" style={{ visibility: active ? 'visible' : 'hidden', zIndex: active ? 1 : 0 }}>
+    <div className={'term-session'+(active?' selected':'')} style={{...bounds, visibility: visible ? 'visible' : 'hidden', zIndex: active ? 2 : visible ? 1 : 0 }}
+      data-dirty={dirty ? tab.key : undefined} onPointerDownCapture={activate} onFocusCapture={activate}>
       <div className="term-session-bar">
         <span className="term-session-host">
           <Icon name="terminal" size={13} /> {tab.name}
@@ -540,11 +570,13 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
         >
           <Icon name="sparkles" size={13} /> 问 AI
         </button>
-        {tab.kind === 'ssh' && <button className="btn" onClick={() => { setToolView(toolView === 'files' ? 'none' : 'files'); if (toolView !== 'files') void listFiles(remotePath) }}>文件</button>}
-        {tab.kind === 'ssh' && <button className="btn" onClick={() => setToolView(toolView === 'tunnels' ? 'none' : 'tunnels')}>端口转发</button>}
-        {tab.kind === 'ssh' && <button className="btn" disabled={status !== 'connected'} aria-pressed={toolView === 'monitor'}
-          title="在独立通道读取 Linux 主机指标" onClick={() => setToolView(toolView === 'monitor' ? 'none' : 'monitor')}>资源监控</button>}
-        <button className="btn" onClick={() => setToolView(toolView === 'ai' ? 'none' : 'ai')}>终端助手</button>
+        {tab.kind === 'ssh' && <>
+          <button className="btn" disabled={status!=='connected'} onClick={()=>guardView('files')}>文件</button>
+          <button className="btn" onClick={()=>guardView('tunnels')}>端口转发</button>
+          <button className="btn" disabled={status!=='connected'} onClick={()=>guardView('monitor')}>资源监控</button>
+        </>}
+        <button className="btn" onClick={()=>guardView('tools')}>命令与关联</button>
+        <button className="btn" onClick={()=>guardView('ai')}>终端助手</button>
         <button className="btn term-note-btn" onClick={saveToNote} title="把选中内容（无选中则整屏）插入当前笔记">
           <Icon name="file-plus" size={13} /> 存入笔记
         </button>
@@ -558,16 +590,13 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
           {logging ? '停止记录' : '记录'}
         </button>
       </div>
+      {active && suggest && <div className="term-hint">Alt+/ 补全 · {suggest}</div>}
       <div className="term-workspace">
         <div className="term-host" ref={hostRef} style={{ background: xtermTheme(colorScheme).background }} />
         {active && toolView === 'monitor' && sessionRef.current && <Monitor key={sessionRef.current.id}
           id={sessionRef.current.id} close={() => setToolView('none')} />}
-        {toolView === 'files' && <aside className="term-tool-pane">
-          <div className="term-tool-head"><strong>SFTP 文件</strong><button className="btn" onClick={() => void listFiles(remotePath)} disabled={toolBusy}>刷新</button></div>
-          <div className="term-tool-path"><button className="btn" onClick={() => void listFiles(remotePath.replace(/\/[^/]+\/?$/, '') || '/')} disabled={toolBusy}>上一级</button><span title={remotePath}>{remotePath}</span></div>
-          <div className="term-file-list">{remoteEntries.map((entry) => <button key={entry.name} className="term-file-row" onDoubleClick={() => { if (entry.directory) void listFiles(remotePath.replace(/\/$/, '') + '/' + entry.name); else { const session = sessionRef.current; if (session) void ipc.ssh.sftpDownload(session.id, remotePath.replace(/\/$/, '') + '/' + entry.name).catch((error: Error) => toast(error.message, 'error')) } }} title={entry.directory ? '双击打开文件夹' : '双击下载文件'}>{entry.directory ? '📁' : '📄'} {entry.name}</button>)}</div>
-          <button className="btn" disabled={toolBusy || status !== 'connected'} onClick={async () => { const session = sessionRef.current; if (!session) return; setToolBusy(true); try { if (await ipc.ssh.sftpUpload(session.id, remotePath)) await listFiles(remotePath) } catch (error) { toast('上传失败：' + (error as Error).message, 'error') } finally { setToolBusy(false) } }}>上传文件到此目录</button>
-        </aside>}
+        {toolView === 'files' && <Files id={sessionRef.current?.id || ''} dirty={setDirty} />}
+        {toolView === 'tools' && <Tools origin={tab.originId} name={tab.name} history={history} clear={()=>{setHistory([]);setSuggest('')}} preview={setPasteText} seed={termRef.current?.getSelection()||''}/>}
         {toolView === 'ai' && <aside className="term-tool-pane">
           <div className="term-tool-head"><strong>终端助手</strong><span>{provider?.name || '未配置模型'}</span></div>
           <textarea value={aiInput} onChange={(event) => setAiInput(event.target.value)} placeholder="用中文描述想做的操作，例如：查看当前接口状态" />
@@ -586,29 +615,29 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
         </aside>}
       </div>
 
-      {pasteText !== null && (
+      {pasteText !== null && active && createPortal(
         <div className="modal-backdrop-full" onClick={() => setPasteText(null)}>
           <div className="modal-card paste-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <h3>确认粘贴到终端</h3>
+              <h3>确认粘贴到 {tab.name}</h3>
               <button className="icon-btn" onClick={() => setPasteText(null)}>
                 <Icon name="x" size={16} />
               </button>
             </div>
             <div className="paste-body">
-              <label>将发送以下内容(可在此核对/修改):</label>
+              <label>请核对内容。多行命令中的换行会立即执行前面的命令。</label>
               <textarea value={pasteText} onChange={(e) => setPasteText(e.target.value)} spellCheck={false} />
             </div>
             <div className="row gap" style={{ padding: '0 20px 16px', justifyContent: 'flex-end' }}>
               <button className="btn" onClick={() => setPasteText(null)}>
                 取消
               </button>
-              <button className="btn primary" onClick={doPaste} autoFocus>
+              <button className="btn primary" onClick={doPaste}>
                 粘贴
               </button>
             </div>
           </div>
-        </div>
+        </div>, document.body
       )}
     </div>
   )
@@ -958,6 +987,38 @@ export function TerminalPanel() {
   const [leaves, setLeaves] = useState<HostLeaf[]>([])
   const [tabs, setTabs] = useState<SessionTab[]>([])
   const [activeKey, setActiveKey] = useState('')
+  const [layout, arrange]=useState<'单屏'|'左右'|'上下'|'四格'>('单屏')
+  const [width, setWidth]=useState(50)
+  const [height, setHeight]=useState(50)
+  const [loaded,setLoaded]=useState(false)
+  const linked=useLinkedHost(s=>s.origin)
+  const limit=layout==='单屏'?1:layout==='四格'?4:2
+  const visible=tabs.slice(0,limit)
+  const selected=tabs.find(t=>t.key===activeKey)
+  if(selected && !visible.includes(selected))visible[limit-1]=selected
+  const columns=visible.length>1 && layout!=='上下'
+  const rows=visible.length>1 && (layout==='上下'||visible.length>2)
+  const resize=(e:React.PointerEvent<HTMLDivElement>,horizontal:boolean)=>{
+    if(!e.currentTarget.hasPointerCapture(e.pointerId))return
+    const r=e.currentTarget.parentElement!.getBoundingClientRect()
+    const fraction=horizontal?(e.clientX-r.left)/r.width:(e.clientY-r.top)/r.height
+    ;(horizontal?setWidth:setHeight)(Math.max(20,Math.min(80,100*fraction)))
+  }
+  const dragTab=useRef('')
+  const reorder=(target:string)=>{
+    const source=dragTab.current
+    dragTab.current=''
+    if(!source || source===target)return
+    setTabs(list=>{
+      const copy=list.slice()
+      const i=copy.findIndex(t=>t.key===source),j=copy.findIndex(t=>t.key===target)
+      if(i<0 || j<0)return list
+      copy.splice(j,0,copy.splice(i,1)[0])
+      return copy
+    })
+    setShowDesktop(false)
+    setActiveKey(source)
+  }
   const [managerOpen, setManagerOpen] = useState(() => localStorage.getItem('moqi:terminal-manager-open') !== 'false')
   const [execution, setExecution] = useState<{ text: string; target: string; save: boolean } | null>(null)
   const [executionRunning, setExecutionRunning] = useState(false)
@@ -1007,6 +1068,7 @@ export function TerminalPanel() {
         } as HostLeaf))
       ]
       setLeaves(next)
+      setLoaded(true)
     })
   }
   useEffect(loadHosts, [])
@@ -1118,6 +1180,16 @@ export function TerminalPanel() {
     setActiveKey(key)
     return key
   }
+
+  useEffect(()=>{
+    if(!linked || !loaded || useLinkedHost.getState().origin!==linked)return
+    useLinkedHost.setState({origin:null})
+    const tab=tabs.find(t=>t.originId===linked)
+    if(tab){setActiveKey(tab.key);setShowDesktop(false);return}
+    const leaf=leaves.find(l=>l.id===linked)
+    if(leaf)void connectHost(leaf)
+    else toast('关联的会话不存在或当前无权限','error')
+  },[linked,loaded,leaves,tabs])
 
   const executionFolders = useMemo(
     () => allFolderPaths(buildTree(leaves, terminalFolders)),
@@ -1301,7 +1373,8 @@ export function TerminalPanel() {
     toast(group ? `会话已移动到「${group}」` : '会话已移动到根目录', 'success')
   }
 
-  const closeSession = (key: string) => {
+  const closeSession = async (key: string) => {
+    if(panelRef.current?.querySelector('[data-dirty="'+key+'"]') && !await confirm({title:'关闭会话并放弃远程文件修改？',danger:true}))return
     setTabs((prev) => {
       const next = prev.filter((t) => t.key !== key)
       setActiveKey((cur) => (cur === key ? (next.length ? next[next.length - 1].key : '') : cur))
@@ -1391,6 +1464,9 @@ export function TerminalPanel() {
             >
               <Icon name="panel-left" size={15} />
             </button>
+            <select className="term-layout" title="多会话分屏" value={layout} onChange={e=>{arrange(e.target.value as typeof layout);setShowDesktop(false)}}>
+              {['单屏','左右','上下','四格'].map(v=><option key={v}>{v}</option>)}
+            </select>
             <button className={'term-tab' + (showDesktop ? ' active' : '')} onClick={() => {
               if (desktop === null) setDesktop(tabs.find(t => t.key === activeKey)?.cfg.host || '')
               setShowDesktop(true)
@@ -1398,6 +1474,11 @@ export function TerminalPanel() {
             {tabs.map((t) => (
               <div
                 key={t.key}
+                draggable
+                onDragStart={e=>{dragTab.current=t.key;e.dataTransfer.setData('application/x-moqi-tab',t.key);e.dataTransfer.effectAllowed='move'}}
+                onDragEnd={()=>{dragTab.current=''}}
+                onDragOver={e=>{if(dragTab.current)e.preventDefault()}}
+                onDrop={e=>{e.preventDefault();reorder(t.key)}}
                 className={`term-tab${!showDesktop && t.key === activeKey ? ' active' : ''}`}
                 onClick={() => { setShowDesktop(false); setActiveKey(t.key) }}
                 title={t.name}
@@ -1418,7 +1499,11 @@ export function TerminalPanel() {
             ))}
           </div>
 
-          <div className="term-sessions">
+          <div className={'term-sessions'+(visible.length>1?' multi':'')}>
+            {!showDesktop && columns && <div className="term-divider vertical" style={{left:width+'%'}}
+              onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>resize(e,true)} onDoubleClick={()=>setWidth(50)}/>}
+            {!showDesktop && rows && <div className="term-divider horizontal" style={{top:height+'%'}}
+              onPointerDown={e=>e.currentTarget.setPointerCapture(e.pointerId)} onPointerMove={e=>resize(e,false)} onDoubleClick={()=>setHeight(50)}/>}
             {desktop !== null && <div className="desktop-container" hidden={!showDesktop}>
               <Desktop initialHost={desktop} active={showDesktop} close={() => { setDesktop(null); setShowDesktop(false) }} />
             </div>}
@@ -1427,15 +1512,19 @@ export function TerminalPanel() {
                 从左侧「会话管理器」双击主机即可连接。可同时连接多台设备，每台一个标签页；Ctrl+Tab 切换。
               </div>
             ) : (
-              tabs.map((t) => (
-                <TermSession
-                  key={t.key}
-                  tab={t}
-                  active={!showDesktop && t.key === activeKey}
-                  colorScheme={terminalColorScheme}
-                  fontSize={terminalFontSize}
-                />
-              ))
+              tabs.map(t=>{
+                const slot=visible.indexOf(t)
+                const right=columns && slot%2===1
+                const bottom=rows && slot>=(columns?2:1)
+                return <TermSession key={t.key} tab={t} active={!showDesktop && t.key===activeKey}
+                  visible={!showDesktop && slot>=0}
+                  bounds={{
+                    left:right?width+'%':0, right:columns&&!right?(100-width)+'%':0,
+                    top:bottom?height+'%':0, bottom:rows&&!bottom?(100-height)+'%':0
+                  }}
+                  activate={()=>{if(slot>=0 && !showDesktop && activeKey!==t.key)setActiveKey(t.key)}}
+                  colorScheme={terminalColorScheme} fontSize={terminalFontSize}/>
+              })
             )}
           </div>
         </div>
