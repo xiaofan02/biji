@@ -1,0 +1,73 @@
+.modal-card.context-ai {
+  width: 680px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  box-sizing: border-box;
+  color: var(--text);
+  font-size: 13px;
+}
+.context-ai > * {
+  flex: none;
+}
+.context-ai header,
+.ctx-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.context-ai header {
+  justify-content: space-between;
+}
+.context-ai textarea,
+.context-ai select,
+.context-ai pre {
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  font: inherit;
+  line-height: 1.55;
+}
+.context-ai textarea {
+  width: 100%;
+  resize: vertical;
+}
+.context-ai label textarea {
+  height: 16vh;
+  margin-top: 6px;
+  display: block;
+}
+.context-ai pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow: auto;
+  user-select: text;
+}
+.context-ai small {
+  color: var(--text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.context-ai [role='alert'] {
+  color: #e46a58;
+}
+.context-ai .btn {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ctx-actions select {
+  max-width: 180px;
+}
+.ctx-note-toolbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}

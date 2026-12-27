@@ -32,6 +32,7 @@ import { showContextMenu } from '@/store/useContextMenu'
 import { debounce } from '@/lib/util'
 import { useCollaboration, type CollaborationSession } from '@/lib/collab'
 import { DocumentLinks } from '@/components/editor/DocumentLinks'
+import { ContextAI, type Source } from '@/components/ai/ContextAI'
 import { prompt } from '@/store/usePrompt'
 import { saveCustomTemplate } from '@/lib/templates'
 import { api } from '@/lib/api'
@@ -357,6 +358,14 @@ export function DocEditor({
   const [activeHeadingId, setActiveHeadingId] = useState<string | null>(null)
   const [slashQuery, setSlashQuery] = useState('')
   const [findOpen, setFindOpen] = useState(false)
+  const [aiSource, setAiSource] = useState<Source | null>(null)
+  const openNoteAI = async (selection = '') => {
+    try {
+      const text = selection || await editor.blocksToMarkdownLossy(editor.document)
+      if (text.trim()) setAiSource({text,label:selection?'选中文字':'当前笔记正文'})
+      else toast('当前笔记暂无可处理的正文', 'error')
+    } catch { toast('无法读取笔记正文', 'error') }
+  }
   const [replaceOpen, setReplaceOpen] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [replaceValue, setReplaceValue] = useState('')
@@ -876,6 +885,8 @@ export function DocEditor({
   // 同时只有活动文档的 DocEditor 在挂载(DocArea 只渲染 active),故只有它响应,不会重复插入。
   useEffect(() => {
     const onSaveToNote = async (e: Event) => {
+      if ((e as CustomEvent).detail?.path && (e as CustomEvent).detail.path !== path) return
+      if (teamReadOnly) return toast('当前笔记为只读，无法追加内容', 'error')
       const md = (e as CustomEvent).detail?.markdown as string | undefined
       if (!md) return
       try {
@@ -894,7 +905,7 @@ export function DocEditor({
     window.addEventListener('biji:save-to-note', onSaveToNote)
     return () => window.removeEventListener('biji:save-to-note', onSaveToNote)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [path, teamReadOnly, editor])
 
   // 分级 Ctrl+A:第一次只全选"当前范围"(代码块=本代码块的代码;普通块=本块内容),
   // 连续第二次(短时间内再按)才全选整篇文档。捕获阶段拦截、阻止 ProseMirror 默认的全选,
@@ -1176,6 +1187,7 @@ export function DocEditor({
     }
     const fire = (name: string) => () => window.dispatchEvent(new CustomEvent(name))
     showContextMenu(event, [
+      { label: selectedText ? 'AI 处理选中文字' : 'AI 处理当前笔记', iconName: 'sparkles', onClick: () => void openNoteAI(selectedText) },
       { label: '历史版本', iconName: 'refresh', onClick: () => window.dispatchEvent(new CustomEvent('moqi:open-history', { detail: { path } })) },
       { label: '查找与替换  Ctrl+F', iconName: 'search', onClick: () => openFindPanel(true) },
       { label: '发送选中内容到终端', iconName: 'terminal', onClick: () => {
@@ -1335,7 +1347,11 @@ export function DocEditor({
               </span>
             )}
           </div>
-          <DocumentLinks path={path} />
+          <div className="ctx-note-toolbar">
+            <DocumentLinks path={path} />
+            <button className="doc-links-trigger ctx-open" onClick={() => void openNoteAI()}>笔记助手</button>
+          </div>
+          {aiSource && <ContextAI source={aiSource} readOnly={teamReadOnly} close={()=>setAiSource(null)}/>}
           <BlockNoteView editor={editor} editable={!teamReadOnly} theme={theme === 'dark' ? 'dark' : 'light'} onChange={onContentChange} slashMenu={false}>
             <SuggestionMenuController
               triggerCharacter="/"

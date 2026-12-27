@@ -33,10 +33,32 @@ async function test() {
   require('node:fs').mkdirSync(folder)
   require('node:fs').writeFileSync(
     join(folder, 'test.bnote'),
-    JSON.stringify({ schema: 'biji-doc', title: 'test', blocks: [] })
+    JSON.stringify({
+      schema: 'biji-doc',
+      title: 'test',
+      blocks: [{ type: 'paragraph', content: '笔记测试 password: fake-secret' }]
+    })
+  )
+  require('node:fs').writeFileSync(
+    join(process.env.MOQI_TEST_USER_DATA, 'biji-settings.json'),
+    JSON.stringify({
+      aiProviders: [{ id: 'mock', name: '模拟模型', type: 'custom', model: 'local' }],
+      activeProvider: 'mock'
+    })
   )
   require('../app-build/main/index.js')
   const [, win] = await ready
+  const { ipcMain } = require('electron')
+  const requests = []
+  ipcMain.removeHandler('ai:chat')
+  ipcMain.handle('ai:chat', (_, payload) => {
+    requests.push(payload.messages)
+    return {
+      text: payload.messages[0].content.includes('shell')
+        ? '\x60\x60\x60shell\nshow clock\n\x60\x60\x60'
+        : '模拟回答'
+    }
+  })
   const wc = win.webContents
   wc.setBackgroundThrottling(false)
   wc.on('console-message', (_, level, msg) => {
@@ -64,6 +86,33 @@ async function test() {
   await wait("!!document.querySelector('.tree-row')")
   await js("document.querySelector('.tree-row').click()")
   await wait("!!document.querySelector('.doc-links-trigger')")
+  await js("document.querySelector('.ctx-open').click()")
+  await wait("!!document.querySelector('.ctx-send')")
+  assert.equal(requests.length, 0)
+  await js("document.querySelector('.ctx-send').click()")
+  await wait("!!document.querySelector('.ctx-save')")
+  assert.match(requests[0][1].content, /笔记测试/)
+  assert.doesNotMatch(requests[0][1].content, /fake-secret/)
+  await js("document.querySelector('.ctx-save').click()")
+  await wait("document.querySelector('.bn-editor').innerText.includes('模拟回答')")
+  await js("document.querySelector('.context-ai header button').click()")
+  await js(`(()=>{
+    const root=document.querySelector('.bn-editor')
+    const nodes=document.createTreeWalker(root,NodeFilter.SHOW_TEXT)
+    let node
+    while(node=nodes.nextNode()){
+      if(!node.textContent.startsWith('笔记测试'))continue
+      window.getSelection().setBaseAndExtent(node,0,node,4)
+      node.parentElement.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}))
+      break
+    }
+  })()`)
+  await wait("!!document.querySelector('.context-menu-item')")
+  await js(
+    "[...document.querySelectorAll('.context-menu-item')].find(x=>x.innerText.includes('AI 处理选中文字')).click()"
+  )
+  await wait("document.querySelector('.context-ai label textarea')?.value==='笔记测试'")
+  await js("document.querySelector('.context-ai header button').click()")
   await js(
     "window.requestAnimationFrame=fn=>setTimeout(()=>fn(performance.now()),16);window.cancelAnimationFrame=clearTimeout;document.querySelector('[title=远程终端]').click()"
   )
@@ -129,6 +178,20 @@ async function test() {
   await js("document.querySelector('.tools > button.primary').click()")
   await wait("document.querySelector('.paste-body textarea').value==='show interfaces Gi0/1'")
   assert.equal(sessions.filter((s) => s.received.includes('Gi0')).length, 0)
+  await click('.paste-card', '取消')
+  await js("document.querySelector('.term-session.selected .term-ask-btn').click()")
+  await wait("!!document.querySelector('.ctx-send')")
+  await click('.context-ai', '生成命令')
+  await js(
+    "const q=document.querySelector('.context-ai > textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(q,'查看时间');q.dispatchEvent(new Event('input',{bubbles:true}))"
+  )
+  await js("document.querySelector('.ctx-send').click()")
+  await wait("!!document.querySelector('.ctx-paste')")
+  assert.doesNotMatch(requests[1][1].content, /笔记测试/)
+  await js("document.querySelector('.ctx-paste').click()")
+  await wait("document.querySelector('.paste-body textarea').value==='show clock'")
+  assert.ok(sessions.every((s) => !s.received.includes('show clock')))
+  console.log('Mock AI note redaction, append, session isolation and no automatic execution passed')
   console.log(
     'Terminal grid, drag reorder, highlights, target isolation, note return, history completion and template preview passed'
   )
