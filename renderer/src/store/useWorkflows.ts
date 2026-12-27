@@ -15,9 +15,15 @@ interface State {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+export async function flushWorkflows() {
+  if (!saveTimer) return
+  clearTimeout(saveTimer)
+  saveTimer = null
+  await ipc.settings.set('workflows', useWorkflows.getState().list)
+}
 function persist(list: Workflow[]) {
   if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => void ipc.settings.set('workflows', list), 400)
+  saveTimer = setTimeout(() => { saveTimer = null; void ipc.settings.set('workflows', list) }, 400)
 }
 
 export const useWorkflows = create<State>((set) => ({

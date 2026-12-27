@@ -1,4 +1,5 @@
 import { useTabs } from '@/store/useTabs'
+import { openWorkspaces } from './WorkspaceSwitcher'
 import { useSettings } from '@/store/useSettings'
 import { useWorkspace } from '@/store/useWorkspace'
 import { useAuth } from '@/store/useAuth'
@@ -115,7 +116,9 @@ export function StatusBar() {
           </span>
         </>
       )}
-      <span title={workspace}>工作区</span>
+      <button className="workspace-trigger" title={workspace+' · 切换工作区 (Ctrl+Alt+W)'} onClick={openWorkspaces}>
+        工作区 · {workspace.split(/[\\/]/).pop() || workspace} ⌄
+      </button>
       <span>UTF-8</span>
     </div>
   )

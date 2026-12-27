@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { useSettings } from '@/store/useSettings'
 import { useWorkspace } from '@/store/useWorkspace'
 import { useTabs } from '@/store/useTabs'
+import { bindWorkspaceLayout } from '@/lib/workspaceLayout'
+import { WorkspaceSwitcher } from '@/components/layout/WorkspaceSwitcher'
 import { useUI } from '@/store/useUI'
 import { useProviders } from '@/store/useProviders'
 import { usePanes } from '@/store/usePanes'
@@ -42,6 +44,8 @@ export default function App() {
   const fontSize = useSettings((s) => s.fontSize)
   const documentLineHeight = useSettings((s) => s.documentLineHeight)
   const loaded = useSettings((s) => s.loaded)
+  const workspace = useSettings(s=>s.workspace)
+  useEffect(()=>{if(loaded && workspace)return bindWorkspaceLayout(workspace)},[loaded, workspace])
   const syncIntervalHours = useSettings((s) => s.syncIntervalHours)
 
   // 初始化:加载设置 + 刷新工作区(本地磁盘)+ 加载 AI 服务商
@@ -110,11 +114,7 @@ export default function App() {
         const ui = useUI.getState()
         ui.setQuickAiOpen(!ui.quickAiOpen)
       }),
-      ipc.menu.on('menu:settings', () => useUI.getState().setSettingsOpen(true)),
-      ipc.menu.on('workspace:changed', async (newWs: unknown) => {
-        useSettings.getState().setWorkspace(newWs as string)
-        await useWorkspace.getState().refresh()
-      })
+      ipc.menu.on('menu:settings', () => useUI.getState().setSettingsOpen(true))
     ]
     return () => offs.forEach((off) => off && off())
   }, [])
@@ -199,6 +199,7 @@ export default function App() {
         <StatusBar />
       </div>
       <SettingsModal />
+      <WorkspaceSwitcher />
       <QuickConnect />
       <LoginScreen />
       <QuickAI />

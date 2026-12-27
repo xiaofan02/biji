@@ -942,9 +942,13 @@ export function TerminalPanel() {
   const [leaves, setLeaves] = useState<HostLeaf[]>([])
   const [tabs, setTabs] = useState<SessionTab[]>([])
   const [activeKey, setActiveKey] = useState('')
-  const [layout, arrange]=useState<'单屏'|'左右'|'上下'|'四格'>('单屏')
-  const [width, setWidth]=useState(50)
-  const [height, setHeight]=useState(50)
+  const layoutKey = 'moqi:terminal-layout:' + useSettings(s=>s.workspace)
+  const [saved] = useState(()=>{
+    try {return JSON.parse(localStorage.getItem(layoutKey)||'null')} catch {return null}
+  })
+  const [layout, arrange]=useState<'单屏'|'左右'|'上下'|'四格'>(['单屏','左右','上下','四格'].includes(saved?.layout)?saved.layout:'单屏')
+  const [width, setWidth]=useState<number>(saved?.width>=20 && saved.width<=80?saved.width:50)
+  const [height, setHeight]=useState<number>(saved?.height>=20 && saved.height<=80?saved.height:50)
   const [loaded,setLoaded]=useState(false)
   const linked=useLinkedHost(s=>s.origin)
   const limit=layout==='单屏'?1:layout==='四格'?4:2
@@ -974,16 +978,15 @@ export function TerminalPanel() {
     setShowDesktop(false)
     setActiveKey(source)
   }
-  const [managerOpen, setManagerOpen] = useState(() => localStorage.getItem('moqi:terminal-manager-open') !== 'false')
+  const [managerOpen, setManagerOpen] = useState<boolean>(() => saved?.managerOpen ?? (localStorage.getItem('moqi:terminal-manager-open') !== 'false'))
+  useEffect(()=>{
+    localStorage.setItem(layoutKey,JSON.stringify({layout,width,height,managerOpen}))
+  },[layoutKey,layout,width,height,managerOpen])
   const [execution, setExecution] = useState<{ text: string; target: string; save: boolean } | null>(null)
   const [executionRunning, setExecutionRunning] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
   const [aiDock, setAiDock] = useState<HTMLDivElement | null>(null)
-  const toggleManager = () => setManagerOpen((value) => {
-    const next = !value
-    localStorage.setItem('moqi:terminal-manager-open', String(next))
-    return next
-  })
+  const toggleManager = () => setManagerOpen(value => !value)
 
   // 载入主机列表(SSH 主机经 normalizeSSHHost 兼容旧版 authMethod/keyPath 字段)
   const loadHosts = () => {

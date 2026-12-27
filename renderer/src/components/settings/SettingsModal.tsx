@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { ipc } from '@/lib/ipc'
 import { useUI, type HeadingNumberStyle } from '@/store/useUI'
 import { useSettings, type SyncIntervalHours, type TerminalColorScheme } from '@/store/useSettings'
-import { useWorkspace } from '@/store/useWorkspace'
+import { openWorkspaces } from '@/components/layout/WorkspaceSwitcher'
 import { useProviders } from '@/store/useProviders'
 import { toast } from '@/store/useToast'
 import { normalizeSSHHost } from '@/lib/hosts'
@@ -70,19 +70,9 @@ function GeneralPane() {
   const syncIntervalHours = useSettings((s) => s.syncIntervalHours)
   const setSyncIntervalHours = useSettings((s) => s.setSyncIntervalHours)
   const workspace = useSettings((s) => s.workspace)
-  const setWorkspace = useSettings((s) => s.setWorkspace)
-  const refresh = useWorkspace((s) => s.refresh)
   const headingNumberStyle = useUI((s) => s.headingNumberStyle)
   const setHeadingNumberStyle = useUI((s) => s.setHeadingNumberStyle)
 
-  const changeWorkspace = async () => {
-    const p = (await ipc.sys.chooseFolder()) as string | null
-    if (!p) return
-    await ipc.settings.set('workspace', p)
-    setWorkspace(p)
-    await refresh()
-    toast('工作区已切换', 'success')
-  }
 
   return (
     <>
@@ -90,8 +80,11 @@ function GeneralPane() {
         <label>工作区路径</label>
         <div className="row">
           <input type="text" value={workspace} readOnly />
-          <button className="btn" onClick={changeWorkspace}>
-            浏览…
+          <button className="btn" onClick={() => {
+            useUI.getState().setSettingsOpen(false)
+            window.setTimeout(openWorkspaces, 0)
+          }}>
+            切换…
           </button>
         </div>
         <small>所有笔记存储在此目录下,可用文件管理器直接访问</small>
@@ -190,7 +183,7 @@ function GeneralPane() {
           <option value={5}>每 5 小时</option>
           <option value={8}>每 8 小时</option>
         </select>
-        <small>暂停只停止后台上传，不影响本地自动保存；可随时恢复或手动上传。</small>
+        <small>仅对当前本地目录生效。所有工作区共用登录账号和云端空间，开启同步前请核对同名文档。本地自动保存不受影响。</small>
       </div>
       <div className="form-group">
         <label>标题编号格式</label>

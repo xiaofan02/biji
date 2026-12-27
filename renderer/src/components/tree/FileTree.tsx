@@ -18,11 +18,12 @@ import { dirname, joinPath } from '@/lib/util'
 import { Icon, type IconName } from '@/components/common/Icon'
 import { localToVirtual, relocateNode, removeNode } from '@/lib/sync'
 import { importDocuments } from '@/lib/documentImport'
+import { isTeamSpacePath } from '@/lib/teamPaths'
 
 function withoutTeamNodes(nodes: TreeNode[], teamPaths: Set<string>): TreeNode[] {
   return nodes.flatMap((node) => {
     const virtual = localToVirtual(node.path)
-    if (virtual && teamPaths.has(virtual)) return []
+    if (virtual && (isTeamSpacePath(virtual) || teamPaths.has(virtual))) return []
     return [{ ...node, children: node.children ? withoutTeamNodes(node.children, teamPaths) : undefined }]
   })
 }

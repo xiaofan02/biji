@@ -490,16 +490,15 @@ function buildMenu(): Menu {
         { type: 'separator' },
         { label: '保存', accelerator: 'CmdOrCtrl+S', click: () => send('menu:save') },
         {
-          label: '切换工作区',
-          click: async () => {
-            if (!mainWindow) return
-            const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] })
-            if (!result.canceled && result.filePaths[0]) {
-              store.set('workspace', result.filePaths[0])
-              send('workspace:changed', result.filePaths[0])
-            }
-          }
+          label: '切换工作区…',
+          accelerator: 'CmdOrCtrl+Alt+W',
+          click: () => send('menu:workspaces')
         },
+        ...Array.from({ length: 9 }, (_, index) => ({
+          label: '工作区 ' + (index + 1),
+          accelerator: 'CmdOrCtrl+Alt+' + (index + 1),
+          click: () => send('menu:workspaces', index)
+        })),
         { type: 'separator' },
         { role: 'quit', label: '退出' }
       ]
@@ -584,6 +583,7 @@ ipcMain.handle('update:install', () => {
 
 ipcMain.handle('settings:get', (_e, key: string) => store.get(key))
 ipcMain.handle('settings:set', (_e, key: string, value: unknown) => {
+  if (['workspace', 'workspaceList', 'workspaceProfiles'].includes(key)) throw new Error('请使用工作区切换器')
   store.set(key, value)
   return true
 })
@@ -841,6 +841,57 @@ ipcMain.handle('fs:trash-empty', async () => {
   return true
 })
 ipcMain.handle('fs:workspace', () => store.get('workspace'))
+
+// Keep shortcut slots stable; removing a shortcut must not remove its files or settings.
+function workspaceList(): string[] {
+  const paths: string[] = store.get('workspaceList', [])
+  const current = store.get('workspace') as string
+  return paths.includes(current) ? paths : [...paths, current]
+}
+ipcMain.handle('workspace:list', workspaceList)
+ipcMain.handle('workspace:add', async () => {
+  if (!mainWindow) return null
+  const result = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'] })
+  if (result.canceled || !result.filePaths[0]) return null
+  const path = resolve(result.filePaths[0])
+  const paths = workspaceList()
+  const existing = paths.find(item => relative(item, path) === '')
+  if (existing) return existing
+  store.set('workspaceList', [...paths, path])
+  return path
+})
+ipcMain.handle('workspace:forget', (_e, path: string) => {
+  if (path === store.get('workspace')) throw new Error('不能移除当前工作区')
+  store.set('workspaceList', workspaceList().filter(item => item !== path))
+})
+ipcMain.handle('workspace:switch', async (event, path: string) => {
+  if (event.sender !== mainWindow?.webContents || !workspaceList().includes(path)) throw new Error('请重新选择工作区')
+  const current = store.get('workspace') as string
+  if (current === path) return
+  try {
+    if (!(await fsp.stat(path)).isDirectory()) throw new Error()
+    await fsp.access(path, fs.constants.R_OK | fs.constants.W_OK)
+  } catch { throw new Error('目录不可访问或不可写，请检查路径和权限') }
+  if (current !== store.get('workspace')) throw new Error('工作区已切换')
+  const profiles: Array<{ path: string; settings: Record<string, unknown> }> = store.get('workspaceProfiles', [])
+  const defaults = { syncIntervalHours: 0, teamDocumentPaths: [], workflows: [], workflowRuns: [] }
+  const settings = Object.fromEntries(Object.entries(defaults).map(([key, fallback]) => [key, store.get(key, fallback)]))
+  const next = profiles.find(p => p.path === path)?.settings || defaults
+  store.set({
+    workspace: path,
+    workspaceProfiles: [...profiles.filter(p => p.path !== current && p.path !== path), { path: current, settings }],
+    ...next
+  })
+  hideWebAIView()
+  closeAllSessions()
+  for (const port of serialSessions.values()) {
+    try { if (port.isOpen) port.close() } catch { /* device already disconnected */ }
+  }
+  serialSessions.clear()
+  // Start a fresh renderer so pending uploads, file watchers and collaboration
+  // rooms from the previous root can never be reused under the new path.
+  event.sender.reload()
+})
 
 // ============ 串口(native 模块 serialport) ============
 // 静态导入让构建器明确携带依赖；正式包中的预编译 native binding 由 asarUnpack 解包加载。

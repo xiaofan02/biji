@@ -27,7 +27,6 @@ interface SettingsState {
   setTerminalColorScheme: (scheme: TerminalColorScheme) => Promise<void>
   setTerminalFolders: (folders: string[]) => Promise<void>
   setSyncIntervalHours: (hours: SyncIntervalHours) => Promise<void>
-  setWorkspace: (p: string) => void
 }
 
 export const useSettings = create<SettingsState>((set) => ({
@@ -122,7 +121,5 @@ export const useSettings = create<SettingsState>((set) => ({
   setSyncIntervalHours: async (syncIntervalHours) => {
     set({ syncIntervalHours })
     await ipc.settings.set('syncIntervalHours', syncIntervalHours)
-  },
-
-  setWorkspace: (p) => set({ workspace: p })
+  }
 }))

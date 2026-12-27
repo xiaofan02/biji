@@ -1,0 +1,87 @@
+.status-bar > span:first-child,
+.workspace-trigger,
+.ws-select strong,
+.ws-select small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-trigger {
+  max-width: 20vw;
+  flex: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+.workspace-trigger:hover,
+.ws-row:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+.ws-card {
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  gap: 12px;
+}
+.ws-card .modal-head {
+  padding: 0 0 12px;
+  gap: 12px;
+}
+.ws-card .modal-head h3 {
+  margin-right: auto;
+}
+.ws-card input {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 9px;
+  color: var(--text);
+  background: var(--bg-input);
+}
+.ws-list {
+  overflow: auto;
+  max-height: 44vh;
+  min-height: 56px;
+}
+.ws-row,
+.ws-select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ws-row {
+  padding-right: 6px;
+  border-radius: 8px;
+}
+.ws-row.current {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.ws-select {
+  padding: 10px;
+  cursor: pointer;
+  color: inherit;
+  text-align: left;
+  min-width: 0;
+  flex: 1;
+}
+.ws-select span {
+  flex: 1;
+  min-width: 0;
+}
+.ws-select strong,
+.ws-select small {
+  display: block;
+}
+.ws-card small {
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+.ws-card kbd {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.ws-add {
+  align-self: flex-start;
+}

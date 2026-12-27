@@ -141,7 +141,15 @@ async function runStep(step: WorkflowStep, leaf: HostLeaf, options: WorkflowRunO
   return { stepId: step.id, title: step.title, host: leaf.name, output: output.trim() }
 }
 
-export async function runWorkflow(
+let activeRuns = 0
+export const workflowBusy = () => activeRuns > 0
+export async function runWorkflow(...args: Parameters<typeof executeWorkflow>): Promise<StepResult[]> {
+  activeRuns++
+  try { return await executeWorkflow(...args) }
+  finally { activeRuns-- }
+}
+
+async function executeWorkflow(
   wf: Workflow,
   onProgress: (stepId: string, status: 'running' | 'done' | 'error' | 'cancelled', result?: StepResult) => void,
   options: WorkflowRunOptions = {}

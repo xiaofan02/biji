@@ -58,6 +58,10 @@ const api = {
     trashPurge: (id: string) => ipcRenderer.invoke('fs:trash-purge', id) as Promise<boolean>,
     trashEmpty: () => ipcRenderer.invoke('fs:trash-empty') as Promise<boolean>,
     workspace: () => ipcRenderer.invoke('fs:workspace'),
+    workspaces: (): Promise<string[]> => ipcRenderer.invoke('workspace:list'),
+    addWorkspace: (): Promise<string | null> => ipcRenderer.invoke('workspace:add'),
+    forgetWorkspace: (path: string): Promise<void> => ipcRenderer.invoke('workspace:forget', path),
+    switchWorkspace: (path: string): Promise<void> => ipcRenderer.invoke('workspace:switch', path),
     search: (q: string) => ipcRenderer.invoke('fs:search', q),
     documentLinks: (p: string) => ipcRenderer.invoke('fs:document-links', p) as Promise<{
       outgoing: Array<{ path: string; title: string }>

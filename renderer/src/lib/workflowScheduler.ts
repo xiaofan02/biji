@@ -8,6 +8,7 @@ import { useWorkflows } from '@/store/useWorkflows'
 import type { Workflow } from '@/types'
 
 const running = new Set<string>()
+export const scheduledWorkflowBusy = () => running.size > 0
 const inline = (value: string) => [{ type: 'text', text: value, styles: {} }]
 
 function due(workflow: Workflow, now: Date): boolean {

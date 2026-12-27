@@ -52,12 +52,10 @@ export const useUI = create<UIState>((set, get) => ({
   },
   closeRightPanel: () => set({ rightPanel: null }),
   setActivityView: (activityView) => {
-    localStorage.setItem('moqi:sidebar-collapsed', 'false')
     set({ activityView, sidebarCollapsed: false })
   },
   toggleSidebar: () => set((s) => {
     const sidebarCollapsed = !s.sidebarCollapsed
-    localStorage.setItem('moqi:sidebar-collapsed', String(sidebarCollapsed))
     return { sidebarCollapsed }
   }),
   toggleOutline: () => set((s) => ({ outlineOpen: !s.outlineOpen })),

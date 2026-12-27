@@ -86,7 +86,9 @@ jobs:
 
   build-macos:
     name: Build macOS
-    runs-on: macos-latest
+    # The arm64 pool timed out before allocating a runner for two releases.
+    # electron-builder still produces x64 and arm64 DMG/ZIP targets.
+    runs-on: macos-15-intel
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@v4
