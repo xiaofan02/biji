@@ -6,25 +6,22 @@ import { toast } from '@/store/useToast'
 import { Icon } from '@/components/common/Icon'
 import { findLeafById, usePanes } from '@/store/usePanes'
 
-type ViewBounds = { x: number; y: number; width: number; height: number }
-
-function elementBounds(element: HTMLElement): ViewBounds {
+function elementBounds(element: HTMLElement) {
   const rect = element.getBoundingClientRect()
   return {
-    x: Math.round(rect.left),
-    y: Math.round(rect.top),
-    width: Math.max(1, Math.round(rect.width)),
-    height: Math.max(1, Math.round(rect.height))
+    x: rect.left, y: rect.top, width: rect.width, height: rect.height,
+    viewportWidth: window.innerWidth, viewportHeight: window.innerHeight
   }
 }
 
 function hasBlockingOverlay(): boolean {
-  return Boolean(document.querySelector('.modal-backdrop-full, .context-menu'))
+  return Boolean(document.querySelector('.modal-backdrop-full, .context-menu, .quick-ai-backdrop'))
 }
 
 export function WebAIPanel() {
   const hostRef = useRef<HTMLDivElement>(null)
   const [overlayBlocked, setOverlayBlocked] = useState(hasBlockingOverlay)
+  const maximizedId = usePanes((state) => state.maximizedId)
   const coveredByPane = usePanes((state) => Boolean(
     state.maximizedId && findLeafById(state.root, state.maximizedId)?.content !== 'web-ai'
   ))
@@ -81,14 +78,27 @@ export function WebAIPanel() {
     }
     const resizeObserver = new ResizeObserver(syncBounds)
     resizeObserver.observe(host)
+    // A hidden or restored Electron window can miss both resize events.
+    // Check the viewport only, avoiding forced DOM layout and idle IPC traffic.
+    const viewport = () => [window.innerWidth, window.innerHeight, window.devicePixelRatio].join(':')
+    let lastViewport = viewport()
+    const watchViewport = window.setInterval(() => {
+      const current = viewport()
+      if (lastViewport === current) return
+      lastViewport = current
+      syncBounds()
+    }, 350)
     window.addEventListener('resize', syncBounds)
+    window.visualViewport?.addEventListener('resize', syncBounds)
     syncBounds()
     return () => {
       cancelAnimationFrame(frame)
       resizeObserver.disconnect()
+      window.clearInterval(watchViewport)
       window.removeEventListener('resize', syncBounds)
+      window.visualViewport?.removeEventListener('resize', syncBounds)
     }
-  }, [])
+  }, [maximizedId])
 
   useEffect(() => {
     const observer = new MutationObserver(() => {

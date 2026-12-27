@@ -203,19 +203,22 @@
    精确覆盖在 host 区域。登录会话保持隔离，同时不再弹出系统窗口。 */
 .web-ai-panel {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-primary);
 }
 .web-ai-toolbar {
+  flex-wrap: wrap;
+  flex-shrink: 0;
   min-height: 42px;
   padding: 5px 8px;
   display: flex;
   align-items: center;
   gap: 6px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg-secondary);
+  background: var(--bg-sidebar);
 }
 .web-ai-provider-select {
   min-width: 118px;
@@ -223,12 +226,14 @@
   height: 30px;
   padding: 0 8px;
   color: var(--text);
-  background: var(--bg-primary);
+  background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 6px;
   outline: none;
 }
 .web-ai-provider-select:focus { border-color: var(--accent); }
+.web-ai-provider-select option { color: var(--text); background: var(--bg-elevated); }
+[data-theme='dark'] .web-ai-provider-select { color-scheme: dark; }
 .web-ai-nav { display: flex; align-items: center; gap: 2px; }
 .web-ai-nav .icon-btn { font-size: 17px; }
 .web-ai-note-btn {
@@ -241,6 +246,7 @@
   white-space: nowrap;
 }
 .web-ai-hint {
+  flex-shrink: 0;
   min-height: 26px;
   padding: 5px 10px;
   color: var(--text-tertiary);
@@ -253,7 +259,7 @@
   flex: 1;
   min-width: 1px;
   min-height: 1px;
-  background: #111827;
+  background: var(--bg-canvas);
 }
 @media (max-width: 1050px) {
   .web-ai-hint { display: none; }

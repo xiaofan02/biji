@@ -181,22 +181,55 @@ async function test() {
   await click('.paste-card', '取消')
   await js("document.querySelector('.term-session.selected .term-ask-btn').click()")
   await wait("!!document.querySelector('.ctx-send')")
+  assert.equal(await js("!!document.querySelector('.modal-backdrop-full')"), false)
+  const separated = () =>
+    js(`(()=>{
+    const main=document.querySelector('.term-main').getBoundingClientRect()
+    const dock=document.querySelector('.term-ai-dock').getBoundingClientRect()
+    return main.width>0 && main.height>0 && dock.width>0 && dock.height>0 &&
+      (main.right<=dock.left+1 || main.bottom<=dock.top+1)
+  })()`)
+  assert.ok(await separated())
+  await js("document.querySelector('.term-panel').style.width='440px'")
+  assert.ok(await separated())
+  await js("document.querySelector('.term-panel').style.width=''")
+  await js("document.querySelector('.pane:has(.term-panel) .pane-actions button').click()")
+  await wait("document.querySelector('.term-body').clientWidth > 860")
+  await wait("document.querySelector('.term-ai-dock').clientWidth > 240")
+  assert.ok(
+    await js(
+      "document.querySelector('.term-main').getBoundingClientRect().right <= document.querySelector('.term-ai-dock').getBoundingClientRect().left + 1"
+    )
+  )
+  sessions[2].write('\r\nnew-output')
+  await delay(300)
+  await js("document.querySelector('.ctx-refresh').click()")
+  await wait("document.querySelector('.context-ai label textarea').value.includes('new-output')")
+  assert.equal(requests.length, 1)
   await click('.context-ai', '生成命令')
   await js(
     "const q=document.querySelector('.context-ai > textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(q,'查看时间');q.dispatchEvent(new Event('input',{bubbles:true}))"
   )
+  await js("document.querySelector('.term-tab-name').click()")
+  await wait("document.querySelector('.term-ai-dock').clientWidth===0")
+  await js("document.querySelectorAll('.term-tab-name')[2].click()")
+  await wait("document.querySelector('.context-ai > textarea').value==='查看时间'")
   await js("document.querySelector('.ctx-send').click()")
   await wait("!!document.querySelector('.ctx-paste')")
   assert.doesNotMatch(requests[1][1].content, /笔记测试/)
   await js("document.querySelector('.ctx-paste').click()")
   await wait("document.querySelector('.paste-body textarea').value==='show clock'")
   assert.ok(sessions.every((s) => !s.received.includes('show clock')))
+  await click('.paste-card', '取消')
+  await click('.context-ai', '关闭')
+  await wait("document.querySelector('.term-ai-dock').clientWidth===0")
+  console.log('Docked terminal AI layout, refresh, draft switching and close passed')
   console.log('Mock AI note redaction, append, session isolation and no automatic execution passed')
   console.log(
     'Terminal grid, drag reorder, highlights, target isolation, note return, history completion and template preview passed'
   )
 }
-setTimeout(() => app.exit(2), 25000)
+setTimeout(() => app.exit(2), 45000)
 test().then(
   () => app.exit(0),
   (e) => {

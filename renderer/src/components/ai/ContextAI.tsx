@@ -46,12 +46,14 @@ function mask(text: string) {
 
 export function ContextAI({
   source,
+  refresh,
   close,
   paste,
   readOnly,
   initial
 }: {
   source: Source
+  refresh?: () => Source
   close: () => void
   paste?: (s: string) => void
   readOnly?: boolean
@@ -65,6 +67,7 @@ export function ContextAI({
   const [target] = useState(path)
   const [task, setTask] = useState<Task>(initial || (paste ? '分析终端输出' : '总结笔记'))
   const limit = 24000
+  const [snapshot, setSnapshot] = useState(source)
   const [text, edit] = useState(() => {
     const clean = mask(source.text)
     return paste ? clean.slice(-limit) : clean.slice(0, limit)
@@ -118,155 +121,163 @@ export function ContextAI({
       fail('无法写入剪贴板，请手动复制')
     }
   }
-  return createPortal(
-    <div
-      className="modal-backdrop-full"
+  const panel = (
+    <section
+      className={refresh ? 'context-ai docked' : 'modal-card context-ai'}
+      onContextMenu={(e) => e.stopPropagation()}
+      aria-label="AI 工作台"
+      role={refresh ? 'complementary' : 'dialog'}
+      aria-modal={refresh ? undefined : true}
       onKeyDown={(e) => {
         e.stopPropagation()
         if (e.key === 'Escape') close()
       }}
     >
-      <section
-        className="modal-card context-ai"
-        onContextMenu={(e) => e.stopPropagation()}
-        aria-label="AI 工作台"
-        role="dialog"
-        aria-modal="true"
-      >
-        <header>
-          <strong>
-            {paste ? '终端助手' : '笔记助手'} · {source.label}
-          </strong>
-          <button className="btn" onClick={close}>
-            关闭
-          </button>
-        </header>
-        <div className="ctx-actions">
-          {modes.map((mode) => (
-            <button
-              key={mode}
-              disabled={busy}
-              className={'btn ' + (task === mode ? 'primary' : '')}
-              onClick={() => {
-                setTask(mode)
-                show('')
-                fail('')
-                setCommand('')
-                if (compare !== (mode === '对比配置')) ask('')
-              }}
-            >
-              {mode}
-            </button>
-          ))}
-        </div>
-        <label>
-          {compare ? '旧配置' : '材料预览 · 可编辑'}（{text.length} 字符）
-          {source.text.length > limit && ' · 长内容已截取' + (paste ? '末尾' : '开头') + limit + '字符'}
-          <textarea
-            autoFocus
+      <header>
+        <strong>
+          {paste ? '终端助手' : '笔记助手'} · {snapshot.label}
+        </strong>
+        <button className="btn" onClick={close}>
+          关闭
+        </button>
+      </header>
+      <div className="ctx-actions">
+        {modes.map((mode) => (
+          <button
+            key={mode}
             disabled={busy}
-            maxLength={limit}
-            value={text}
-            onChange={(e) => {
-              edit(e.target.value)
+            className={'btn ' + (task === mode ? 'primary' : '')}
+            onClick={() => {
+              setTask(mode)
               show('')
+              fail('')
               setCommand('')
+              if (compare !== (mode === '对比配置')) ask('')
             }}
-          />
-        </label>
-        <textarea
-          aria-label="补充内容"
+          >
+            {mode}
+          </button>
+        ))}
+      </div>
+      {refresh && (
+        <button
+          className="btn ctx-refresh"
           disabled={busy}
-          rows={compare ? 7 : 2}
+          title="用当前终端选区或最近输出替换材料，不会自动发送"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            const next = refresh()
+            setSnapshot(next)
+            edit(mask(next.text).slice(-limit))
+            show('')
+            fail('')
+            setCommand('')
+          }}
+        >
+          重新读取选区或最近输出
+        </button>
+      )}
+      <label>
+        {compare ? '旧配置' : '材料预览 · 可编辑'}（{text.length} 字符）
+        {snapshot.text.length > limit && ' · 长内容已截取' + (paste ? '末尾' : '开头') + limit + '字符'}
+        <textarea
+          autoFocus={!refresh}
+          disabled={busy}
           maxLength={limit}
-          placeholder={
-            compare
-              ? '粘贴新配置'
-              : task === '生成命令'
-                ? '描述平台和操作，例如 Cisco IOS 查看接口状态'
-                : '补充要求或问题'
-          }
-          value={extra}
+          value={text}
           onChange={(e) => {
-            ask(e.target.value)
+            edit(e.target.value)
             show('')
             setCommand('')
           }}
         />
-        <small>请核对两处内容。常见口令已尝试遮盖，仍可能含敏感信息。仅点击发送才会调用模型。</small>
-        <div className="ctx-actions">
-          <button
-            disabled={busy}
-            className="btn"
-            onClick={() => {
-              edit(mask(text))
-              ask(mask(extra))
-            }}
-          >
-            再次脱敏
-          </button>
-          <button disabled={!ready} className="btn" onClick={() => copy(instruction + '\n' + content)}>
-            复制提问给网页 AI
-          </button>
-          {providers.length ? (
-            <>
-              <select
-                aria-label="服务商"
-                value={id || ''}
-                disabled={busy}
-                onChange={(e) => choose(e.target.value)}
-              >
-                {providers.map((p) => (
-                  <option value={p.id} key={p.id}>
-                    {p.name} · {p.model}
-                  </option>
-                ))}
-              </select>
-              <button className="btn primary ctx-send" disabled={!ready || busy || !provider} onClick={run}>
-                {busy ? '生成中…' : '发送给模型'}
-              </button>
-            </>
-          ) : (
-            <small>如需直接生成，请先在设置中添加 AI 大模型。</small>
-          )}
-        </div>
-        {error && <small role="alert">{error}</small>}
-        {answer && (
+      </label>
+      <textarea
+        aria-label="补充内容"
+        disabled={busy}
+        rows={compare ? 7 : 2}
+        maxLength={limit}
+        placeholder={
+          compare
+            ? '粘贴新配置'
+            : task === '生成命令'
+              ? '描述平台和操作，例如 Cisco IOS 查看接口状态'
+              : '补充要求或问题'
+        }
+        value={extra}
+        onChange={(e) => {
+          ask(e.target.value)
+          show('')
+          setCommand('')
+        }}
+      />
+      <small>请核对两处内容。常见口令已尝试遮盖，仍可能含敏感信息。仅点击发送才会调用模型。</small>
+      <div className="ctx-actions">
+        <button
+          disabled={busy}
+          className="btn"
+          onClick={() => {
+            edit(mask(text))
+            ask(mask(extra))
+          }}
+        >
+          再次脱敏
+        </button>
+        <button disabled={!ready} className="btn" onClick={() => copy(instruction + '\n' + content)}>
+          复制提问给网页 AI
+        </button>
+        {providers.length ? (
           <>
-            <pre ref={(node) => node?.scrollIntoView({ block: 'nearest' })}>{answer}</pre>
-            <div className="ctx-actions">
-              <button className="btn" onClick={() => copy(answer)}>
-                复制结果
-              </button>
-              <button
-                className="btn ctx-save"
-                disabled={readOnly || !target?.endsWith('.bnote') || target !== path}
-                onClick={() =>
-                  window.dispatchEvent(
-                    new CustomEvent('biji:save-to-note', {
-                      detail: { path: target, markdown: '## ' + task + '\n\n' + answer }
-                    })
-                  )
-                }
-              >
-                追加到当前笔记
-              </button>
-            </div>
-            {paste && command && (
-              <button
-                className="btn primary ctx-paste"
-                onClick={() => {
-                  paste(command)
-                  close()
-                }}
-              >
-                核对命令并预览粘贴…
-              </button>
-            )}
+            <select aria-label="服务商" value={id || ''} disabled={busy} onChange={(e) => choose(e.target.value)}>
+              {providers.map((p) => (
+                <option value={p.id} key={p.id}>
+                  {p.name} · {p.model}
+                </option>
+              ))}
+            </select>
+            <button className="btn primary ctx-send" disabled={!ready || busy || !provider} onClick={run}>
+              {busy ? '生成中…' : '发送给模型'}
+            </button>
           </>
+        ) : (
+          <small>如需直接生成，请先在设置中添加 AI 大模型。</small>
         )}
-      </section>
-    </div>,
-    document.body
+      </div>
+      {error && <small role="alert">{error}</small>}
+      {answer && (
+        <>
+          <pre ref={(node) => node?.scrollIntoView({ block: 'nearest' })}>{answer}</pre>
+          <div className="ctx-actions">
+            <button className="btn" onClick={() => copy(answer)}>
+              复制结果
+            </button>
+            <button
+              className="btn ctx-save"
+              disabled={readOnly || !target?.endsWith('.bnote') || target !== path}
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent('biji:save-to-note', {
+                    detail: { path: target, markdown: '## ' + task + '\n\n' + answer }
+                  })
+                )
+              }
+            >
+              追加到当前笔记
+            </button>
+          </div>
+          {paste && command && (
+            <button
+              className="btn primary ctx-paste"
+              onClick={() => {
+                paste(command)
+              }}
+            >
+              核对命令并预览粘贴…
+            </button>
+          )}
+        </>
+      )}
+    </section>
   )
+  return refresh ? panel : createPortal(<div className="modal-backdrop-full">{panel}</div>, document.body)
 }

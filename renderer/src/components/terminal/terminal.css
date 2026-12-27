@@ -528,3 +528,22 @@
 .remote-files [role=alert] { overflow-wrap:anywhere; color:#d96943; }
 .tools .term-tool-actions { flex-wrap:wrap; }
 .term-session .term-workspace { overflow:hidden; }
+.term-body { container-type: inline-size; }
+.term-ai-dock { display:none; }
+.term-ai-dock:has(> .term-ai-page:not([hidden])) {
+  display:block;
+  flex:0 0 min(46%, clamp(320px, 30%, 480px));
+  min-width:0;
+  border-left:1px solid var(--border);
+  background:var(--bg-elevated);
+}
+.term-ai-page { height:100%; overflow:auto; }
+@container (max-width: 860px) {
+  .term-manager:has(~ .term-ai-dock > .term-ai-page:not([hidden])),
+  .term-manager-edge-toggle:has(~ .term-ai-dock > .term-ai-page:not([hidden])),
+  .term-main:has(+ .term-ai-dock > .term-ai-page:not([hidden])) .term-mgr-toggle { display:none; }
+}
+@container (max-width: 510px) {
+  .term-main:has(+ .term-ai-dock > .term-ai-page:not([hidden])) { height:52%; }
+  .term-ai-dock { position:absolute; inset:52% 0 0; border-top:1px solid var(--border); }
+}

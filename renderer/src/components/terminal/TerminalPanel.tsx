@@ -118,7 +118,7 @@ function termClose(kind: TKind, id: string) {
 // ============ 单个会话:独立 xterm + 连接 ============
 // 用 visibility 堆叠(非 display:none)隐藏非活动会话,使其容器仍有尺寸 → 后台标签也能正常
 // 初始化 xterm 并保持连接(display:none 会让 xterm 读不到 dimensions 而无法初始化/连接)。
-function TermSession({ tab, active, visible, bounds, activate, colorScheme, fontSize }: { tab: SessionTab; active: boolean; visible:boolean; bounds:React.CSSProperties; activate:()=>void; colorScheme: 'traditional' | 'white-black'; fontSize: number }) {
+function TermSession({ tab, active, visible, bounds, activate, colorScheme, fontSize, aiDock }: { tab: SessionTab; active: boolean; visible:boolean; bounds:React.CSSProperties; activate:()=>void; colorScheme: 'traditional' | 'white-black'; fontSize: number; aiDock: HTMLDivElement | null }) {
   const {rules} = useTools()
   const [terminal,setTerminal]=useState<Terminal>()
   const [history, setHistory]=useState<string[]>([])
@@ -479,11 +479,11 @@ function TermSession({ tab, active, visible, bounds, activate, colorScheme, font
     setPasteText(null)
   }
 
-  const askAI = () => {
+  const captureAI = (): Source => {
     const term = termRef.current
-    if (!term) return
+    if (!term) return { label: tab.name, text: '' }
     const selected = term.getSelection().trim()
-    setSource({label:tab.name + (selected?' · 选区':' · 最近输出'),text:selected || readTerminalText(term)})
+    return {label:tab.name + (selected?' · 选区':' · 最近输出'),text:selected || readTerminalText(term)}
   }
 
   const saveToNote = () => {
@@ -522,7 +522,8 @@ function TermSession({ tab, active, visible, bounds, activate, colorScheme, font
         <button
           className="btn term-ask-btn"
           onMouseDown={e=>e.preventDefault()}
-          onClick={askAI}
+          aria-pressed={!!aiSource}
+          onClick={()=>setSource(aiSource ? null : captureAI())}
           title="预览选区或最近输出，向 AI 提问"
         >
           <Icon name="sparkles" size={13} /> 问 AI
@@ -533,7 +534,11 @@ function TermSession({ tab, active, visible, bounds, activate, colorScheme, font
           <button className="btn" disabled={status!=='connected'} onClick={()=>guardView('monitor')}>资源监控</button>
         </>}
         <button className="btn" onClick={()=>guardView('tools')}>命令与关联</button>
-        {active && aiSource && <ContextAI source={aiSource} close={()=>setSource(null)} paste={setPasteText}/>}
+        {aiDock && aiSource && createPortal(
+          <div className="term-ai-page" hidden={!active}>
+            <ContextAI source={aiSource} refresh={captureAI} close={()=>setSource(null)} paste={setPasteText}/>
+          </div>, aiDock
+        )}
         <button className="btn term-note-btn" onClick={saveToNote} title="把选中内容（无选中则整屏）插入当前笔记">
           <Icon name="file-plus" size={13} /> 存入笔记
         </button>
@@ -973,6 +978,7 @@ export function TerminalPanel() {
   const [execution, setExecution] = useState<{ text: string; target: string; save: boolean } | null>(null)
   const [executionRunning, setExecutionRunning] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
+  const [aiDock, setAiDock] = useState<HTMLDivElement | null>(null)
   const toggleManager = () => setManagerOpen((value) => {
     const next = !value
     localStorage.setItem('moqi:terminal-manager-open', String(next))
@@ -1467,6 +1473,7 @@ export function TerminalPanel() {
                 const right=columns && slot%2===1
                 const bottom=rows && slot>=(columns?2:1)
                 return <TermSession key={t.key} tab={t} active={!showDesktop && t.key===activeKey}
+                  aiDock={aiDock}
                   visible={!showDesktop && slot>=0}
                   bounds={{
                     left:right?width+'%':0, right:columns&&!right?(100-width)+'%':0,
@@ -1478,6 +1485,7 @@ export function TerminalPanel() {
             )}
           </div>
         </div>
+        <div ref={setAiDock} className="term-ai-dock" />
       </div>
       {execution && (
         <div className="modal-backdrop-full terminal-execute-backdrop" onClick={() => { if (!executionRunning) setExecution(null) }}>

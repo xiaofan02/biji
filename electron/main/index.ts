@@ -173,16 +173,23 @@ function createWebAIView(providerName: string): WebContentsView {
   return view
 }
 
-function sanitizeWebAIBounds(bounds: Partial<Electron.Rectangle>): Electron.Rectangle {
-  const windowBounds = mainWindow?.getContentBounds() || { width: 0, height: 0 }
-  const x = Math.max(0, Math.round(Number(bounds.x) || 0))
-  const y = Math.max(0, Math.round(Number(bounds.y) || 0))
-  const width = Math.max(1, Math.min(Math.round(Number(bounds.width) || 1), Math.max(1, windowBounds.width - x)))
-  const height = Math.max(1, Math.min(Math.round(Number(bounds.height) || 1), Math.max(1, windowBounds.height - y)))
-  return { x, y, width, height }
+type WebAIFrame = Electron.Rectangle & { viewportWidth: number; viewportHeight: number }
+
+function sanitizeWebAIBounds(bounds: WebAIFrame): Electron.Rectangle {
+  // DOM uses CSS pixels, child views use window DIP. Device pixel ratio also
+  // includes monitor scaling, so convert against the measured viewport instead.
+  const [width, height] = mainWindow!.getContentSize()
+  const sx = width / (bounds.viewportWidth || width || 1)
+  const sy = height / (bounds.viewportHeight || height || 1)
+  const edge = (n: number, max: number) => Math.max(0, Math.min(max, Math.round(n) || 0))
+  const x = edge(bounds.x * sx, width - 1)
+  const y = edge(bounds.y * sy, height - 1)
+  const right = edge((bounds.x + bounds.width) * sx, width)
+  const bottom = edge((bounds.y + bounds.height) * sy, height)
+  return { x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y) }
 }
 
-function showWebAIView(providerName: string, bounds: Partial<Electron.Rectangle>, copyText = ''): WebContentsView {
+function showWebAIView(providerName: string, bounds: WebAIFrame, copyText = ''): WebContentsView {
   if (!mainWindow || mainWindow.isDestroyed()) throw new Error('主窗口尚未就绪')
   const config = webAIConfig(providerName)
   if (copyText.trim()) clipboard.writeText(copyText.trim())
@@ -1002,7 +1009,7 @@ registerRemoteHandlers(ipcMain)
 registerDesktop()
 
 // ============ IPC: System ============
-ipcMain.handle('web-ai:show', (_e, provider: string, bounds: Partial<Electron.Rectangle>, copyText?: string) => {
+ipcMain.handle('web-ai:show', (_e, provider: string, bounds: WebAIFrame, copyText?: string) => {
   const text = typeof copyText === 'string' ? copyText.trim() : ''
   const config = webAIConfig(provider)
   const view = showWebAIView(config.provider, bounds, text)
@@ -1013,7 +1020,7 @@ ipcMain.handle('web-ai:show', (_e, provider: string, bounds: Partial<Electron.Re
     canGoForward: view.webContents.navigationHistory.canGoForward()
   }
 })
-ipcMain.handle('web-ai:set-bounds', (_e, bounds: Partial<Electron.Rectangle>) => {
+ipcMain.handle('web-ai:set-bounds', (_e, bounds: WebAIFrame) => {
   if (!mainWindow || mainWindow.isDestroyed() || !activeWebAIProvider) return false
   const view = webAIViews.get(activeWebAIProvider)
   if (!view || view.webContents.isDestroyed()) return false

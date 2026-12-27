@@ -1,4 +1,4 @@
-.modal-card.context-ai {
+.context-ai {
   width: 680px;
   display: flex;
   flex-direction: column;
@@ -7,6 +7,36 @@
   box-sizing: border-box;
   color: var(--text);
   font-size: 13px;
+}
+.context-ai.docked {
+  width: 100%;
+  padding: 12px;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+.context-ai.docked header {
+  position: sticky;
+  top: 0;
+  background: var(--bg-elevated);
+  padding-block: 6px;
+}
+.context-ai.docked header strong {
+  flex: 1;
+  min-width: 0;
+}
+.context-ai.docked label textarea {
+  height: clamp(90px, 18vh, 220px);
+  font-family: monospace;
+}
+.context-ai.docked .ctx-actions select {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+.context-ai.docked .btn {
+  white-space: normal;
+  height: auto;
+  min-height: 30px;
 }
 .context-ai > * {
   flex: none;

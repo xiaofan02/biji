@@ -1,5 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 
+type WebAIFrame = Electron.Rectangle & { viewportWidth: number; viewportHeight: number }
+
 // 预加载桥 —— 由 preload.js 完整移植。导出 BijiApi 类型供渲染层 lib/ipc.ts 引用,形成类型化 IPC 契约。
 const api = {
   desktop: {
@@ -137,7 +139,7 @@ const api = {
   webAI: {
     show: (
       provider: 'chatgpt' | 'codex' | 'gemini' | 'doubao',
-      bounds: { x: number; y: number; width: number; height: number },
+      bounds: WebAIFrame,
       copyText?: string
     ) => ipcRenderer.invoke('web-ai:show', provider, bounds, copyText) as Promise<{
       copied: boolean
@@ -145,7 +147,7 @@ const api = {
       canGoBack: boolean
       canGoForward: boolean
     }>,
-    setBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
+    setBounds: (bounds: WebAIFrame) =>
       ipcRenderer.invoke('web-ai:set-bounds', bounds) as Promise<boolean>,
     hide: () => ipcRenderer.invoke('web-ai:hide') as Promise<boolean>,
     navigate: (action: 'back' | 'forward' | 'reload' | 'home') =>
