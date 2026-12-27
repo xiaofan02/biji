@@ -22,6 +22,7 @@ const telnetSessions = new Map<string, TelnetSession>()
 
 // ssh_agent.py 定位:开发态在项目根,打包态在 resources 下(electron-builder extraResources)
 function getSshAgentPath(): string {
+  if (app.isPackaged) return join(process.resourcesPath, 'ssh_agent.py')
   const candidates = [
     join(process.cwd(), 'ssh_agent.py'),
     join(__dirname, '../../ssh_agent.py'),
@@ -53,7 +54,7 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
     const pythonScript = getSshAgentPath()
     console.log(`[SSH] Starting Python paramiko agent for ${config.host}:${config.port || 22}`)
 
-    const proc = spawn('python', [pythonScript], { stdio: ['pipe', 'pipe', 'pipe'], shell: false })
+    const proc = spawn(process.platform === 'darwin' ? 'python3' : 'python', ['-X', 'utf8', pythonScript], { stdio: ['pipe', 'pipe', 'pipe'], shell: false })
     let resolved = false
     const pending = new Map<string, { resolve: (result: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }>()
     let stdoutBuffer = ''
@@ -94,15 +95,15 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
           } else if (msg.type === 'data') {
             event.sender.send(`term:data:${id}`, msg.data)
           } else if (msg.type === 'closed') {
-            event.sender.send(`term:close:${id}`)
-            sshSessions.delete(id)
+            proc.kill()
           } else if (msg.type === 'error') {
             event.sender.send(`term:error:${id}`, msg.msg)
             if (!resolved) {
               resolved = true
               finishReject(new Error(msg.msg))
+              proc.kill()
             }
-          } else if (msg.type === 'sftp-result' || msg.type === 'tunnel-result') {
+          } else if (['sftp-result', 'tunnel-result', 'monitor-result'].includes(msg.type)) {
             const request = pending.get(msg.requestId)
             if (request) {
               clearTimeout(request.timer)
@@ -122,6 +123,7 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
     })
 
     proc.on('error', (err) => {
+      sshSessions.delete(id)
       if (!resolved) {
         resolved = true
         finishReject(err)
@@ -129,8 +131,12 @@ function connectSSH(event: IpcMainInvokeEvent, config: SshConfig): Promise<{ id:
     })
 
     proc.on('exit', (code) => {
+      if (!resolved) {
+        resolved = true
+        finishReject(new Error('SSH 代理启动失败，请检查 Python 和 Paramiko 环境'))
+      }
       console.log(`[SSH] Agent exited with code ${code}`)
-      event.sender.send(`term:close:${id}`)
+      if (!event.sender.isDestroyed()) event.sender.send(`term:close:${id}`)
       sshSessions.delete(id)
       for (const request of pending.values()) {
         clearTimeout(request.timer)
@@ -166,7 +172,7 @@ function agentRequest(id: string, command: Record<string, unknown>): Promise<any
     const timer = setTimeout(() => {
       session.pending.delete(requestId)
       reject(new Error('远程操作超时'))
-    }, 120000)
+    }, command.type === 'monitor' ? 16000 : 120000)
     session.pending.set(requestId, { resolve, reject, timer })
     session.process.stdin!.write(JSON.stringify({ ...command, requestId }) + '\n')
   })
@@ -241,6 +247,7 @@ function connectTelnet(event: IpcMainInvokeEvent, config: { host: string; port?:
 }
 
 export function registerRemoteHandlers(ipcMain: IpcMain): void {
+  ipcMain.handle('ssh:monitor', (_e, id: string) => agentRequest(id, { type: 'monitor' }))
   ipcMain.handle('ssh:tunnel-start', (_e, id: string, localPort: number, remoteHost: string, remotePort: number) =>
     agentRequest(id, { type: 'tunnel-start', localPort, remoteHost, remotePort }))
   ipcMain.handle('ssh:tunnel-stop', (_e, id: string, tunnelId: string) =>
@@ -251,6 +258,12 @@ export function registerRemoteHandlers(ipcMain: IpcMain): void {
     const owner = BrowserWindow.getAllWindows().find((window) => window.webContents === event.sender)
     const choice = owner ? await dialog.showOpenDialog(owner, { properties: ['openFile'] }) : await dialog.showOpenDialog({ properties: ['openFile'] })
     if (choice.canceled || !choice.filePaths[0]) return null
+    const approval = await dialog.showMessageBox({
+      type: 'warning', buttons: ['取消', '上传'], defaultId: 0, cancelId: 0,
+      message: '确认上传到远程目录？同名文件将被覆盖。',
+      detail: choice.filePaths[0] + ' → ' + path
+    })
+    if (approval.response !== 1) return null
     return sftpRequest(id, 'sftp-upload', path, choice.filePaths[0])
   })
   ipcMain.handle('ssh:sftp-download', async (event, id: string, path: string) => {

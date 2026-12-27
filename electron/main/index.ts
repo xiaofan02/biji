@@ -7,6 +7,7 @@ import { autoUpdater } from 'electron-updater'
 import * as ai from './ai'
 import type { AIProvider, ChatMessage } from './ai'
 import { registerRemoteHandlers, closeAllSessions } from './remote'
+import { registerDesktop } from './desktop'
 import { SerialPort } from 'serialport'
 
 // 主进程 —— 由 main.js 完整移植为 TS。
@@ -998,6 +999,7 @@ ipcMain.handle('ai:test', (_e, provider: AIProvider) => ai.test(provider))
 
 // ============ IPC: SSH / Telnet ============
 registerRemoteHandlers(ipcMain)
+registerDesktop()
 
 // ============ IPC: System ============
 ipcMain.handle('web-ai:show', (_e, provider: string, bounds: Partial<Electron.Rectangle>, copyText?: string) => {

@@ -12,6 +12,7 @@ import time
 import os
 import stat
 from ssh_tunnel import TunnelManager
+from ssh_monitor import sample
 
 class SSHAgent:
     def __init__(self):
@@ -21,6 +22,17 @@ class SSHAgent:
         self.output_lock = threading.Lock()
         self.sftp_lock = threading.Lock()
         self.tunnels = None
+        self.previous = None
+        self.monitor_lock = threading.Lock()
+
+    def monitor(self, request_id):
+        try:
+            with self.monitor_lock:
+                metrics, self.previous = sample(self.client, self.previous)
+            self.reply(dict(type='monitor-result', requestId=request_id, result=metrics))
+        except Exception as exc:
+            self.reply(dict(type='monitor-result', requestId=request_id,
+                            error='无法采集 Linux 指标，请检查 SSH 执行权限。' + str(exc)))
 
     def reply(self, message):
         with self.output_lock:
@@ -154,7 +166,7 @@ class SSHAgent:
         """Write to shell"""
         if self.channel and not self.channel.closed:
             try:
-                self.channel.send(data.encode('utf-8'))
+                self.channel.sendall(data.encode('utf-8'))
             except Exception as e:
                 self.reply({"type": "error", "msg": f"Write error: {str(e)}"})
 
@@ -213,6 +225,9 @@ def main():
 
                 elif cmd['type'] in ('sftp-list', 'sftp-upload', 'sftp-download'):
                     threading.Thread(target=agent.sftp_request, args=(cmd,), daemon=True).start()
+
+                elif cmd['type'] == 'monitor':
+                    threading.Thread(target=agent.monitor, args=(cmd['requestId'],), daemon=True).start()
 
                 elif cmd['type'] in ('tunnel-start', 'tunnel-stop'):
                     threading.Thread(target=agent.tunnel_request, args=(cmd,), daemon=True).start()

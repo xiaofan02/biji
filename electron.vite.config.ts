@@ -32,6 +32,7 @@ export default defineConfig({
       alias: { '@': resolve(__dirname, 'renderer/src') }
     },
     build: {
+      target: 'chrome130',
       outDir: resolve(__dirname, 'app-build/renderer'),
       rollupOptions: {
         input: { index: resolve(__dirname, 'renderer/index.html') },

@@ -2,6 +2,18 @@ import { contextBridge, ipcRenderer } from 'electron'
 
 // 预加载桥 —— 由 preload.js 完整移植。导出 BijiApi 类型供渲染层 lib/ipc.ts 引用,形成类型化 IPC 契约。
 const api = {
+  desktop: {
+    platform: process.platform,
+    rdp: (host: string, port: number) => ipcRenderer.invoke('desktop:rdp', host, port),
+    connect: (id: string, host: string, port: number) => ipcRenderer.invoke('desktop:vnc', id, host, port),
+    write: (id: string, bytes?: Uint8Array) => ipcRenderer.send('desktop:write', id, bytes),
+    listen: (id: string, cb: (state: string, value?: Uint8Array | string) => void) => {
+      const channel = 'desktop:event:' + id
+      const listener = (_: unknown, state: string, value?: Uint8Array | string) => cb(state, value)
+      ipcRenderer.on(channel, listener)
+      return () => { ipcRenderer.removeListener(channel, listener) }
+    }
+  },
   update: {
     getStatus: () => ipcRenderer.invoke('update:get-status'),
     run: () => ipcRenderer.invoke('update:run'),
@@ -71,6 +83,10 @@ const api = {
     }
   },
   ssh: {
+    monitor: (id: string) => ipcRenderer.invoke('ssh:monitor', id) as Promise<{
+      cpu: number | null; memory: number; used: number; disk: number | null; diskUsed: number | null
+      rx: number | null; tx: number | null
+    }>,
     connect: (cfg: unknown) => ipcRenderer.invoke('ssh:connect', cfg),
     tunnelStart: (id: string, localPort: number, remoteHost: string, remotePort: number) => ipcRenderer.invoke('ssh:tunnel-start', id, localPort, remoteHost, remotePort) as Promise<{ id: string; localPort: number; remoteHost: string; remotePort: number }>,
     tunnelStop: (id: string, tunnelId: string) => ipcRenderer.invoke('ssh:tunnel-stop', id, tunnelId) as Promise<{ id: string }>,

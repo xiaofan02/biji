@@ -18,6 +18,8 @@ import { api, type SharedRemoteSession } from '@/lib/api'
 import { useAuth } from '@/store/useAuth'
 import { useProviders } from '@/store/useProviders'
 import './terminal.css'
+import { Monitor } from './Monitor'
+import { Desktop } from './Desktop'
 
 // 一个终端会话标签:每个标签 = 一台设备的独立连接(独立 xterm + 独立后端 session id),互不影响。
 // 这样可同时连接多台设备(工作中常见),切换标签不会断开其它连接。
@@ -130,7 +132,7 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
   const [logging, setLogging] = useState(false)
   const [status, setStatus] = useState<'connecting' | 'connected' | 'closed'>('connecting')
   const [pasteText, setPasteText] = useState<string | null>(null)
-  const [toolView, setToolView] = useState<'none' | 'files' | 'ai' | 'tunnels'>('none')
+  const [toolView, setToolView] = useState<'none' | 'files' | 'ai' | 'tunnels' | 'monitor'>('none')
   const [localPort, setLocalPort] = useState('8080')
   const [remoteHost, setRemoteHost] = useState('127.0.0.1')
   const [remotePort, setRemotePort] = useState('80')
@@ -186,6 +188,12 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
     const output = terminal ? (terminal.getSelection().trim() || readTerminalText(terminal)).slice(-12000) : ''
     if (mode === 'command' && !aiInput.trim()) return
     if (mode === 'analyze' && !output) return toast('终端暂无可分析的输出', 'error')
+    if (output && !await confirm({
+      title: '确认发送终端上下文？',
+      message: '将向 ' + provider.name + ' 发送会话名和' + (terminal?.getSelection().trim() ? '选中内容' : '最近输出') +
+        '（最多 ' + (mode === 'command' ? 3000 : 12000) + ' 字符）。请确认其中没有口令、密钥等敏感信息。',
+      confirmText: '发送给 AI'
+    })) return
     setToolBusy(true)
     setAiAnswer('')
     setAiCommand('')
@@ -313,6 +321,10 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
             }
             finishCollection('\n[连接已关闭]')
             setTunnels([])
+            setToolView('none')
+            setRemoteEntries([])
+            setRemotePath('.')
+            setPasteText(null)
             term!.writeln('\r\n\x1b[33m[连接已关闭，按 Enter 重新连接]\x1b[0m')
             setStatus('closed')
           }),
@@ -530,6 +542,8 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
         </button>
         {tab.kind === 'ssh' && <button className="btn" onClick={() => { setToolView(toolView === 'files' ? 'none' : 'files'); if (toolView !== 'files') void listFiles(remotePath) }}>文件</button>}
         {tab.kind === 'ssh' && <button className="btn" onClick={() => setToolView(toolView === 'tunnels' ? 'none' : 'tunnels')}>端口转发</button>}
+        {tab.kind === 'ssh' && <button className="btn" disabled={status !== 'connected'} aria-pressed={toolView === 'monitor'}
+          title="在独立通道读取 Linux 主机指标" onClick={() => setToolView(toolView === 'monitor' ? 'none' : 'monitor')}>资源监控</button>}
         <button className="btn" onClick={() => setToolView(toolView === 'ai' ? 'none' : 'ai')}>终端助手</button>
         <button className="btn term-note-btn" onClick={saveToNote} title="把选中内容（无选中则整屏）插入当前笔记">
           <Icon name="file-plus" size={13} /> 存入笔记
@@ -546,6 +560,8 @@ function TermSession({ tab, active, colorScheme, fontSize }: { tab: SessionTab; 
       </div>
       <div className="term-workspace">
         <div className="term-host" ref={hostRef} style={{ background: xtermTheme(colorScheme).background }} />
+        {active && toolView === 'monitor' && sessionRef.current && <Monitor key={sessionRef.current.id}
+          id={sessionRef.current.id} close={() => setToolView('none')} />}
         {toolView === 'files' && <aside className="term-tool-pane">
           <div className="term-tool-head"><strong>SFTP 文件</strong><button className="btn" onClick={() => void listFiles(remotePath)} disabled={toolBusy}>刷新</button></div>
           <div className="term-tool-path"><button className="btn" onClick={() => void listFiles(remotePath.replace(/\/[^/]+\/?$/, '') || '/')} disabled={toolBusy}>上一级</button><span title={remotePath}>{remotePath}</span></div>
@@ -933,6 +949,8 @@ function SessionManager({
 
 // ============ 终端面板:会话管理器 + 多会话标签 ============
 export function TerminalPanel() {
+  const [desktop, setDesktop] = useState<string | null>(null)
+  const [showDesktop, setShowDesktop] = useState(false)
   const terminalFontSize = useSettings((s) => s.terminalFontSize)
   const terminalColorScheme = useSettings((s) => s.terminalColorScheme)
   const terminalFolders = useSettings((s) => s.terminalFolders)
@@ -1096,6 +1114,7 @@ export function TerminalPanel() {
     }
     const key = `t${_seq++}`
     setTabs((prev) => [...prev, { key, kind: leaf.kind, name: leaf.name || hostAddr(leaf), originId: leaf.id, cfg }])
+    setShowDesktop(false)
     setActiveKey(key)
     return key
   }
@@ -1191,6 +1210,7 @@ export function TerminalPanel() {
       const detail = (event as CustomEvent<{ text?: string; execute?: boolean }>).detail
       const text = String(detail?.text || '').trim()
       if (!text) return
+      if (showDesktop) return toast('请先切回目标终端标签', 'error')
       if (detail?.execute) {
         const defaultTarget = activeKey ? `tab:${activeKey}` : leaves[0] ? `host:${leaves[0].id}` : ''
         if (!defaultTarget) return toast('还没有可执行的远程会话，请先创建会话', 'error')
@@ -1204,7 +1224,7 @@ export function TerminalPanel() {
     }
     window.addEventListener('biji:send-to-terminal', send)
     return () => window.removeEventListener('biji:send-to-terminal', send)
-  }, [activeKey, leaves])
+  }, [activeKey, leaves, showDesktop])
 
   const shareHost = async (leaf: HostLeaf) => {
     if (useAuth.getState().status !== 'in') return toast('请先登录后再共享会话', 'error')
@@ -1302,6 +1322,7 @@ export function TerminalPanel() {
       e.preventDefault()
       e.stopPropagation()
       const delta = e.shiftKey ? -1 : 1
+      setShowDesktop(false)
       setActiveKey((cur) => {
         const idx = tabs.findIndex((t) => t.key === cur)
         const ni = ((idx < 0 ? 0 : idx) + delta + tabs.length) % tabs.length
@@ -1327,6 +1348,7 @@ export function TerminalPanel() {
         ...prev,
         { key, kind: d.kind, name: d.name, originId: d.originId || `quick:${d.name}`, cfg: d.cfg }
       ])
+      setShowDesktop(false)
       setActiveKey(key)
     }
     window.addEventListener('biji:terminal-connect', onConnect)
@@ -1369,11 +1391,15 @@ export function TerminalPanel() {
             >
               <Icon name="panel-left" size={15} />
             </button>
+            <button className={'term-tab' + (showDesktop ? ' active' : '')} onClick={() => {
+              if (desktop === null) setDesktop(tabs.find(t => t.key === activeKey)?.cfg.host || '')
+              setShowDesktop(true)
+            }}>远程桌面</button>
             {tabs.map((t) => (
               <div
                 key={t.key}
-                className={`term-tab${t.key === activeKey ? ' active' : ''}`}
-                onClick={() => setActiveKey(t.key)}
+                className={`term-tab${!showDesktop && t.key === activeKey ? ' active' : ''}`}
+                onClick={() => { setShowDesktop(false); setActiveKey(t.key) }}
                 title={t.name}
               >
                 <Icon name="terminal" size={12} />
@@ -1393,7 +1419,10 @@ export function TerminalPanel() {
           </div>
 
           <div className="term-sessions">
-            {tabs.length === 0 ? (
+            {desktop !== null && <div className="desktop-container" hidden={!showDesktop}>
+              <Desktop initialHost={desktop} active={showDesktop} close={() => { setDesktop(null); setShowDesktop(false) }} />
+            </div>}
+            {tabs.length === 0 && !showDesktop ? (
               <div className="term-empty">
                 从左侧「会话管理器」双击主机即可连接。可同时连接多台设备，每台一个标签页；Ctrl+Tab 切换。
               </div>
@@ -1402,7 +1431,7 @@ export function TerminalPanel() {
                 <TermSession
                   key={t.key}
                   tab={t}
-                  active={t.key === activeKey}
+                  active={!showDesktop && t.key === activeKey}
                   colorScheme={terminalColorScheme}
                   fontSize={terminalFontSize}
                 />

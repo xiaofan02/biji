@@ -1,6 +1,6 @@
 {
   "name": "moqi",
-  "version": "0.8.8",
+  "version": "0.9.0",
   "description": "墨启 MOQI - 轻量智能笔记、AI 辅助与远程运维工作台",
   "main": "app-build/main/index.js",
   "author": "biji",
@@ -42,6 +42,7 @@
     "@codemirror/theme-one-dark": "^6.1.2",
     "@codemirror/view": "^6.36.1",
     "@hocuspocus/provider": "^2.15.3",
+    "@novnc/novnc": "^1.7.0",
     "@types/node": "^20.16.10",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -84,7 +85,9 @@
     ],
     "extraResources": [
       "ssh_agent.py",
-      "ssh_tunnel.py"
+      "ssh_tunnel.py",
+      "ssh_monitor.py",
+      { "from": "node_modules/@novnc/novnc", "to": "novnc", "filter": ["LICENSE.txt", "AUTHORS", "docs/LICENSE*", "core/**/*", "vendor/**/*"] }
     ],
     "directories": {
       "output": "release",

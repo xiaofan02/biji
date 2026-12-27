@@ -1,5 +1,12 @@
 # 墨启 MOQI 更新记录
 
+## 0.9.0
+
+- 远程终端 → 远程桌面。内嵌 VNC 默认仅查看，取消勾选可控制。建议通过 SSH 本地转发访问 VNC。RDP 调用 Windows 系统客户端或 macOS 已安装的 RDP URL 处理程序。
+- Linux SSH 会话 → 资源监控。按需通过独立通道读取 CPU、内存、根分区和网络速率，约每 3 秒采样，可暂停。需远端支持 exec、/proc、df 和常见 Linux 命令。网络设备专用 CLI 不适用。
+- SSH 文件面板支持浏览、上传、下载。本地端口转发仅监听 127.0.0.1。SSH 功能沿用本机 Python 3 与 Paramiko 环境。
+- 终端助手通过配置的模型 API 生成命令和分析输出。核对发送内容和目标设备后再操作。
+
 ## 0.8.6
 
 - 网页 AI 改为主窗口右侧嵌入分屏，保留 ChatGPT、Codex、Gemini、豆包各自的网页会话；ChatGPT 与 Codex 共用 OpenAI 登录。
