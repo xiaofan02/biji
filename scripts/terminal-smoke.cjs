@@ -36,7 +36,11 @@ async function test() {
     JSON.stringify({
       schema: 'biji-doc',
       title: 'test',
-      blocks: [{ type: 'paragraph', content: '笔记测试 password: fake-secret' }]
+      blocks: [
+        { type: 'paragraph', content: '笔记测试 password: fake-secret' },
+        { type: 'codeBlock', content: 'first\n\nthird' },
+        { type: 'codeBlock', content: 'fourth' }
+      ]
     })
   )
   require('node:fs').writeFileSync(
@@ -86,6 +90,7 @@ async function test() {
   await wait("!!document.querySelector('.tree-row')")
   await js("document.querySelector('.tree-row').click()")
   await wait("!!document.querySelector('.doc-links-trigger')")
+  await wait("document.querySelector('.document-stats')?.textContent === '字数 7 · 代码 4 行'")
   await js("document.querySelector('.ctx-open').click()")
   await wait("!!document.querySelector('.ctx-send')")
   assert.equal(requests.length, 0)
@@ -95,6 +100,7 @@ async function test() {
   assert.doesNotMatch(requests[0][1].content, /fake-secret/)
   await js("document.querySelector('.ctx-save').click()")
   await wait("document.querySelector('.bn-editor').innerText.includes('模拟回答')")
+  await wait("document.querySelector('.document-stats')?.textContent === '字数 15 · 代码 4 行'")
   await js("document.querySelector('.context-ai header button').click()")
   await js(`(()=>{
     const root=document.querySelector('.bn-editor')

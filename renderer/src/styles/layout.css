@@ -736,6 +736,12 @@
   color: var(--text-tertiary);
   background: var(--bg-sidebar);
 }
+.status-bar .document-stats {
+  flex: none;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
 .status-bar .spacer {
   flex: 1;
 }

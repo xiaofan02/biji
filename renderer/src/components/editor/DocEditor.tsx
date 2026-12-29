@@ -22,6 +22,7 @@ import { blocksForDisplay, blocksForStorage, titleFromPath, saveDoc, loadDoc } f
 import { localToVirtual, pushDoc } from '@/lib/sync'
 import { shouldSkipSave } from '@/lib/saveGuard'
 import { activeContent } from '@/lib/activeContent'
+import { noteStats, useStatsPublisher } from '@/store/useDocumentStats'
 import { useAuth } from '@/store/useAuth'
 import { useSettings } from '@/store/useSettings'
 import { useTabs } from '@/store/useTabs'
@@ -694,7 +695,9 @@ export function DocEditor({
     [editor]
   )
 
+  const publishStats = useStatsPublisher(path)
   const onContentChange = () => {
+    publishStats(() => noteStats(editor.document))
     dirtyRef.current = true
     setModified(path, true)
     autosave()
@@ -785,6 +788,7 @@ export function DocEditor({
   }, [autosave, collaboration, path, setModified])
 
   useEffect(() => {
+    publishStats(() => noteStats(editor.document))
     publishContext()
     updateOutline()
     normalizeNumberedLists()

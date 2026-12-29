@@ -19,6 +19,7 @@ import { useTabs } from '@/store/useTabs'
 import { toast } from '@/store/useToast'
 import { debounce } from '@/lib/util'
 import { activeContent } from '@/lib/activeContent'
+import { useStatsPublisher, wordCount } from '@/store/useDocumentStats'
 import { shouldSkipSave } from '@/lib/saveGuard'
 import './editor.css'
 
@@ -45,9 +46,14 @@ export function CodeEditor({ path }: { path: string }) {
   const viewRef = useRef<EditorView | null>(null)
   const themeComp = useRef(new Compartment())
 
+  const publishStats = useStatsPublisher(path)
   // 创建视图(按 path 重建)
   useEffect(() => {
     let view: EditorView | null = null
+    const updateStats = () => publishStats(() => {
+      const doc = view!.state.doc
+      return { words: wordCount(doc.toString()), lines: doc.length ? doc.lines : 0, blocks: 0 }
+    })
     let disposed = false
 
     const persist = debounce(async () => {
@@ -71,6 +77,7 @@ export function CodeEditor({ path }: { path: string }) {
         EditorView.theme({ '&': { fontSize: fontSize + 'px', height: '100%' } }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) {
+            updateStats()
             setModified(path, true)
             activeContent.set(path, u.state.doc.toString())
             persist()
@@ -85,6 +92,7 @@ export function CodeEditor({ path }: { path: string }) {
         parent: hostRef.current
       })
       viewRef.current = view
+      updateStats()
 
       const onSave = () => {
         if (!view || shouldSkipSave(path)) return

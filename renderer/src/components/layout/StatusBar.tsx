@@ -1,4 +1,5 @@
 import { useTabs } from '@/store/useTabs'
+import { useDocumentStats } from '@/store/useDocumentStats'
 import { openWorkspaces } from './WorkspaceSwitcher'
 import { useSettings } from '@/store/useSettings'
 import { useWorkspace } from '@/store/useWorkspace'
@@ -39,6 +40,7 @@ export function StatusBar() {
   const active = useTabs((s) => s.tabs.find((t) => t.path === s.activePath) || null)
   const workspace = useSettings((s) => s.workspace)
   const loggedIn = useAuth((s) => s.status === 'in')
+  const stats = useDocumentStats()
   const syncStatus = useSync((s) => s.status)
   const noteSync = useSync((s) => (active?.kind === 'bnote' ? s.notes[active.path] : undefined))
 
@@ -84,6 +86,17 @@ export function StatusBar() {
         ) : (
           <span className="status-saved">已保存</span>
         ))}
+      {active && stats.path === active.path && (
+        <span
+          className="document-stats"
+          title={'中文按字，英文和数字按词，不计标点和空格。' +
+            (active.kind === 'bnote'
+              ? '正文不含文档名和代码块。共 ' + stats.blocks + ' 个代码块，按实际换行累计，空块不计。'
+              : '按文件实际行数统计，不计自动折行。')}
+        >
+          字数 {stats.words} · {active.kind === 'bnote' ? '代码' : '共'} {stats.lines} 行
+        </span>
+      )}
       <span className="spacer" />
       {loggedIn && (
         <>
